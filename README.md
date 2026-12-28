@@ -1,110 +1,73 @@
 <div align="center">
 
-# سَطْر &nbsp; · &nbsp; SATR
+# سَطْر · SATR
 
-**اكتب بالعربية. ارجع إلى آخر سطر. خذ نصّك معك.**
+**ركّز بالاجتماع. وسَطْر بيكتب.**
 
-Arabic-first writing and local transcription for Android
+تفريغ عربي لحظي على أندرويد، يعمل على هاتفك دون إنترنت.
 
-[دليل البدء](#start) &nbsp; · &nbsp; [داخل المشروع](#inside) &nbsp; · &nbsp; [الاختبارات](#checks) &nbsp; · &nbsp; [English](#english)
+## [⬇ تحميل سَطْر V1 للأندرويد · APK](https://github.com/xent-labs/Satr/releases/download/V1/Satr-V1.apk)
 
-![معاينة واجهة سطر من اليمين إلى اليسار، مكتبة النصوص والمحرّر الليلي ومساحة الكتابة](docs/screens.png)
+[صفحة الإصدار](https://github.com/xent-labs/Satr/releases/latest) &nbsp; · &nbsp; [دليل الاستخدام](#start) &nbsp; · &nbsp; [للمطوّرين](#developers) &nbsp; · &nbsp; [English](#english)
 
-**Android 8+** &nbsp; / &nbsp; **Java 17** &nbsp; / &nbsp; **RTL** &nbsp; / &nbsp; **V1**
+<img src="docs/satr.png" width="650" alt="سَطْر بالمظهر الفاتح قبل الإملاء والداكن أثناء ظهور النص"/>
+
+**Android 8+** &nbsp; / &nbsp; **العربية** &nbsp; / &nbsp; **بدون حساب**
 
 </div>
 
-## من المسوّدة إلى المستند
-
-تبدأ الفكرة أحياناً بسطر واحد. افتح **سَطْر** واكتب، ثم ارجع لاحقاً لتجد المسوّدة حيث تركتها. احفظ نسخة عند كل مرحلة مهمّة، وابحث عنها في مكتبتك أو صدّرها إلى Word مع اتجاه النص العربي.
-
-> [!IMPORTANT]
-> **ماذا تحصل عليه عند بناء هذا المستودع؟** محرّر عربي ومكتبة نصوص يعملان محلياً. يتضمّن المصدر أيضاً مسار التقاط الصوت واستيراده، لكن مكوّن التعرّف على الكلام وملفاته غير مرفقة. لذلك يُخفي البناء الافتراضي أدوات الإملاء والاستيراد ولا يطلب إذن الميكروفون. لا ينزّل التطبيق مكوّنات إضافية عند التشغيل.
-
-| الميزة | كيف تستخدمها |
-| ---: | ---: |
-| الكتابة | اختر **ابدأ الكتابة**. تتبع الواجهة المظهر الفاتح أو الداكن للنظام. |
-| المسوّدة | تُحفَظ التغييرات تلقائياً على جهازك. اختر **متابعة الكتابة** للرجوع إليها. |
-| الأرشفة | اضغط **حفظ نسخة** للاحتفاظ بالنص الحالي قبل تعديله. لن تتكرر النسخ المتطابقة. |
-| البحث | افتح **النصوص** واكتب جزءاً من النص، ثم اختر النسخة المطلوبة. |
-| التصدير | من **التحرير** اختر **تصدير Word** وحدّد مكان حفظ ملف `.docx`. |
-
-الصورة أعلاه معاينة لواجهة البناء العام باستخدام نصوص تجريبية. يوضّح [دليل الصوت](docs/speech.md) كيف تصل النتائج الجزئية إلى الشاشة أثناء الكلام عند إضافة مكوّن محلي متوافق.
-
 <a id="start"></a>
-## شغّله على جهازك
+## من الكلام إلى النص
 
-ستحتاج إلى JDK 17 وAndroid SDK 35 وهاتف أو محاكي يعمل بنظام Android 8 أو أحدث مع Android System WebView حديث. عرّف `ANDROID_HOME` أو اضبط مسار SDK من Android Studio. يتطلّب تنزيل أدوات البناء والتبعيات اتصالاً في المرة الأولى.
+1. **حمّل** [Satr-V1.apk](https://github.com/xent-labs/Satr/releases/download/V1/Satr-V1.apk) وافتحه على هاتفك لتثبيته. الملف يشمل كل ما تحتاجه للتفريغ.
+2. **اختر الشامية أو الفصحى** واضغط «بدء الإملاء». اسمح بالميكروفون عند الطلب.
+3. **ابدأ الحديث** وشاهد الكلمات أثناء كلامك. الكلمات المسطّرة مؤقتة وقد تتغيّر مع اكتمال الجملة.
+4. **اضغط إيقاف** لفتح النص في المحرّر بعد اكتمال التفريغ. يمكنك تعديل النص ونسخه أو حفظ نسخة وتصدير مستند Word.
 
-```sh
-git clone https://github.com/xent-labs/Satr.git
-cd Satr
-./gradlew assembleDebug
-```
+| ما تريد فعله | كيف يساعدك سَطْر |
+| ---: | ---: |
+| متابعة الاجتماع والشاشة مقفلة | ابدأ الإملاء قبل قفل الشاشة واسمح بالإشعارات لتتمكن من الإيقاف من الإشعار. |
+| تفريغ تسجيل موجود | اختر «استيراد ملف» وحدّد تسجيلاً محفوظاً على الجهاز. يعتمد دعم الصيغ على الهاتف. |
+| إضافة ملاحظاتك | اختر «كتابة يدوية» أو افتح «التحرير» للعودة إلى المسوّدة. |
+| الرجوع إلى نص قديم | اختر «حفظ نسخة» في المحرّر، ثم ابحث عنها في تبويب «النصوص». |
+| مشاركة النص | اختر «تصدير Word» وحدّد مكان حفظ ملف DOCX باتجاه عربي. |
 
-على Windows من PowerShell استخدم `.\gradlew.bat assembleDebug`. يمكنك أيضاً فتح المجلد مباشرة في Android Studio. لا تحتاج نسخة التطوير إلى Node.js.
+## الخصوصية والحفظ
 
-**لتثبيت النسخة التجريبية** بعد تحديد جهاز واحد في ADB
+تجري معالجة الكلام على الهاتف. لا يطلب التطبيق إذن الإنترنت، ولا يحفظ تسجيل الميكروفون كملف صوتي. يفتح رابط GitHub في متصفح خارجي عند اختياره.
 
-```sh
-adb install -r build/outputs/apk/debug/Satr-debug.apk
-```
+تُحفظ المسوّدة والمكتبة محلياً باستخدام Android Keystore وAES-GCM. يحتفظ التطبيق بنقطة استرداد مشفّرة للمسوّدة. إذا انقطعت الجلسة، يُفتح آخر نص محفوظ دون إعادة تشغيل الميكروفون. قد يضيع ما لم تكتمل معالجته أو كتابته على القرص.
 
-معرّف التطبيق العام هو `io.madar.local.community`. بياناته منفصلة عن أي تثبيت يحمل معرّفاً آخر.
+**صدّر النصوص المهمّة قبل حذف التطبيق أو مسح بياناته.** النسخ داخل المكتبة تُحذف مع بيانات التطبيق. تخضع الحافظة والمستندات المصدّرة لإعدادات الجهاز ومكان الحفظ.
 
-<details>
-<summary><strong>بناء نسخة الإصدار وفحصها</strong></summary>
+## متطلبات التشغيل
 
-يستخدم بناء الإصدار Node.js وnpm لتصغير JavaScript عبر Terser، وR8 لتقليص كود أندرويد. شغّل الأوامر التالية من جذر المشروع.
+أندرويد 8 أو أحدث مع Android System WebView حديث يدعم WebAssembly SIMD. تختلف سرعة التفريغ ودقّته حسب الجهاز والضجيج واللهجة. راجع الأسماء والأرقام قبل مشاركة النص. قد تؤثر قيود النظام على استمرار الجلسات الطويلة في الخلفية.
+
+<a id="developers"></a>
+## للمطوّرين
+
+**[المصدر الكامل المطابق للإصدار مع ملفات الصوت والتراخيص](https://github.com/xent-labs/Satr/releases/download/V1/Satr-V1-Source.zip)**
+
+لإعادة بناء التطبيق الكامل فك ضغط الحزمة أعلاه، ثم نفّذ الأوامر التالية من المجلد الذي يحتوي على `gradlew`. يتطلب البناء JDK 17 وAndroid SDK 35 وNode.js مع npm.
 
 ```sh
 npm ci --ignore-scripts
-./gradlew clean coreTests assembleDebug assembleRelease lintRelease
+./gradlew -PwithSpeech=true assembleRelease
 ```
 
-تجد الحزمة غير الموقّعة في `build/outputs/apk/release/Satr-release-unsigned.apk`. استخدم مفتاحك الخاص للتوقيع إذا كنت ستوزّع نسخة. أبقِ مفاتيح التوقيع خارج المستودع.
+استخدم `.\gradlew.bat` على Windows. وقّع حزمة الإصدار الناتجة بمفتاحك. ملفات Git العادية مخصّصة للتطوير وتبني المحرّر فقط عبر `./gradlew assembleDebug`. مكوّنات التفريغ مرفقة في حزمة المصدر الكاملة ضمن Releases.
 
-</details>
-
-## بياناتك على جهازك
-
-- لا يطلب البناء العام إذن الإنترنت أو الميكروفون. يفتح رابط GitHub من «حول» في تطبيق خارجي عند اختياره.
-- يستخدم التطبيق Android Keystore وAES-GCM لحفظ المسوّدة والمكتبة في مساحة التطبيق الخاصة. الحفظ غير متزامن، وقد لا يكتمل آخر تعديل إذا أُوقفت العملية فجأة.
-- يحتفظ التطبيق بنقطة استرداد مشفّرة للمسوّدة في ملف منفصل ويستخدمها إذا فُقد السجل الأساسي أو تعذّرت قراءته. يُحذف الملف عند حفظ المسوّدة الفارغة. يتطلّب الاسترداد بقاء مفتاح الجهاز سليماً، ولا يشمل المكتبة.
-- تُحذف البيانات المحلية عند مسح بيانات التطبيق أو إزالته. **حفظ نسخة** يضيف النص إلى المكتبة نفسها. استخدم **تصدير Word** للاحتفاظ بنسخة مستقلة.
-- بعد النسخ أو التصدير، تخضع الحافظة والمستند لإعدادات الجهاز ومكان الحفظ الذي اخترته.
-
-<a id="inside"></a>
-## داخل المشروع
-
-| المسار | المسؤولية |
-| --- | ---: |
-| [MainActivity.java](src/main/java/io/madar/local/MainActivity.java) | واجهة Android، اختيار الملفات وربط المحرّر بوظائف الجهاز |
-| [app.js](src/main/assets/app.js) · [style.css](src/main/assets/style.css) | إدارة المسوّدة والتبويبات وحركة الخيوط عبر Canvas |
-| [PrivateNotes.java](src/main/java/io/madar/local/PrivateNotes.java) | تشفير البيانات المحلية وجدولة الكتابة على القرص |
-| [WordFile.java](src/main/java/io/madar/local/WordFile.java) | توليد مستند DOCX بفقرات عربية من اليمين إلى اليسار |
-| [DictationService.java](src/main/java/io/madar/local/DictationService.java) | إدارة جلسة الصوت والنتائج المؤقتة والنهائية في البناء الاختياري |
-| [AudioImport.java](src/main/java/io/madar/local/AudioImport.java) · [PcmStream.java](src/main/java/io/madar/local/PcmStream.java) | فك الصوت وتحويله إلى قناة واحدة بتردّد 16 كيلوهرتز |
-| [src/writing](src/writing) · [src/speech](src/speech) | فصل تنفيذ الميكروفون وأذوناته عن البناء الافتراضي |
-
-<a id="checks"></a>
-## الاختبارات والمساهمة
-
-شغّل `./gradlew coreTests` لاختبار تحويل الصوت في 60 تركيبة من معدّلات العيّنات والقنوات والصيغ، والتحقق من اتجاه العربية وفواصل الأسطر والرموز الخاصة داخل مستند Word. تُولَّد بيانات الصوت للاختبار محلياً. هذه الاختبارات لا تقيس دقّة التعرّف على الكلام.
-
-لتجربة التغييرات يدوياً، اكتب فقرتين بالعربية، واحفظ نسخة، ثم عدّل المسودة وأعد فتح التطبيق. تحقّق من أن النص المعدّل عاد وأن النسخة الأقدم ما زالت في المكتبة. صدّر المستند وافتحه في قارئ يدعم DOCX.
-
-يتضمّن الاختبار أيضاً محاكاة أربع ساعات من إشعارات المعالجة واختبار مهلة التوقّف وحدّ إعادة الاتصال. المحاكاة لا تقيس الأداء الفعلي للميكروفون. تدعم الواجهة تدوير الشاشة وتضيق أدواتها عند تقليل ارتفاع النافذة.
-
-**أولويات الصيانة** هي اختبار الاسترداد على أجهزة حقيقية ومراجعة دورة حياة WebView وخدمة الصوت. عند [الإبلاغ عن مشكلة](https://github.com/xent-labs/Satr/issues)، اذكر إصدار Android وWebView وخطوات إعادة المشكلة واستخدم نصاً تجريبياً يحفظ خصوصيتك.
+[مسار الصوت](docs/speech.md) · [الواجهة](src/main/assets/app.js) · [الحفظ](src/main/java/io/madar/local/PrivateNotes.java) · [تصدير Word](src/main/java/io/madar/local/WordFile.java) · [الإبلاغ عن مشكلة](https://github.com/xent-labs/Satr/issues)
 
 <a id="english"></a>
 ## English
 
-Satr is an Arabic-first Android writing app. The public build includes an RTL editor, encrypted local drafts, searchable snapshots, and DOCX export. It works offline and requests neither microphone nor internet access.
+[Download Satr V1 for Android](https://github.com/xent-labs/Satr/releases/download/V1/Satr-V1.apk). Install the APK and start dictating in Levantine or Modern Standard Arabic. Live transcription, audio file import, encrypted drafts and Word export work on device without an account or a separate download.
 
-The optional speech pipeline supports streaming partial results and file input. The recognizer and its assets are **not distributed here**. See the [integration contract](docs/speech.md). Build the editor with JDK 17, Android SDK 35 and `./gradlew assembleDebug`. Run `./gradlew coreTests` for the JVM checks.
+For a full build, use the matching source archive in [Releases](https://github.com/xent-labs/Satr/releases/tag/V1). A plain Git checkout builds the writing interface only.
 
 ## الترخيص
 
-كود التطبيق متاح وفق [GNU GPL v3](LICENSE). خط IBM Plex مرفق وفق [SIL Open Font License 1.1](OFL.txt). تبقى تراخيص أدوات البناء والمكوّنات الخارجية مستقلة. راجع شروط أي مكوّن تضيفه قبل إعادة التوزيع.
+كود التطبيق متاح وفق [GNU GPL v3](LICENSE). خط IBM Plex مرفق وفق [SIL Open Font License 1.1](OFL.txt). تتضمّن حزمة المصدر الكاملة إشعارات المكوّنات الخارجية وتراخيصها وتعليمات البناء.
+

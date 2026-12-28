@@ -12,7 +12,7 @@ android {
         buildConfigField 'boolean', 'WITH_SPEECH', withSpeech.toString()
         minSdk 26
         targetSdk 35
-        versionCode 17
+        versionCode 18
         versionName 'V1'
     }
     sourceSets {
