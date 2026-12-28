@@ -1,12 +1,14 @@
 <div align="center">
 
+<img src="docs/wordmark.png" width="300" alt="شعار سَطْر في الوضعين الفاتح والداكن"/>
+
 # سَطْر · SATR
 
 **ركّز بالاجتماع. وسَطْر بيكتب.**
 
 تفريغ عربي لحظي على أندرويد، يعمل على هاتفك دون إنترنت.
 
-## [⬇ تحميل سَطْر V1 للأندرويد · APK](https://github.com/xent-labs/Satr/releases/download/V1/Satr-V1.apk)
+## [⬇ تحميل سَطْر V1 للأندرويد · APK](https://github.com/xent-labs/Satr/releases/latest/download/Satr-V1.apk)
 
 [صفحة الإصدار](https://github.com/xent-labs/Satr/releases/latest) &nbsp; · &nbsp; [دليل الاستخدام](#start) &nbsp; · &nbsp; [للمطوّرين](#developers) &nbsp; · &nbsp; [English](#english)
 
@@ -19,7 +21,7 @@
 <a id="start"></a>
 ## من الكلام إلى النص
 
-1. **حمّل** [Satr-V1.apk](https://github.com/xent-labs/Satr/releases/download/V1/Satr-V1.apk) وافتحه على هاتفك لتثبيته. الملف يشمل كل ما تحتاجه للتفريغ.
+1. **حمّل** [Satr-V1.apk](https://github.com/xent-labs/Satr/releases/latest/download/Satr-V1.apk) وافتحه على هاتفك لتثبيته. الملف يشمل كل ما تحتاجه للتفريغ.
 2. **اختر الشامية أو الفصحى** واضغط «بدء الإملاء». اسمح بالميكروفون عند الطلب.
 3. **ابدأ الحديث** وشاهد الكلمات أثناء كلامك. الكلمات المسطّرة مؤقتة وقد تتغيّر مع اكتمال الجملة.
 4. **اضغط إيقاف** لفتح النص في المحرّر بعد اكتمال التفريغ. يمكنك تعديل النص ونسخه أو حفظ نسخة وتصدير مستند Word.
@@ -47,7 +49,7 @@
 <a id="developers"></a>
 ## للمطوّرين
 
-**[المصدر الكامل المطابق للإصدار مع ملفات الصوت والتراخيص](https://github.com/xent-labs/Satr/releases/download/V1/Satr-V1-Source.zip)**
+**[المصدر الكامل المطابق للإصدار مع ملفات الصوت والتراخيص](https://github.com/xent-labs/Satr/releases/latest/download/Satr-V1-Source.zip)**
 
 لإعادة بناء التطبيق الكامل فك ضغط الحزمة أعلاه، ثم نفّذ الأوامر التالية من المجلد الذي يحتوي على `gradlew`. يتطلب البناء JDK 17 وAndroid SDK 35 وNode.js مع npm.
 
@@ -63,9 +65,9 @@ npm ci --ignore-scripts
 <a id="english"></a>
 ## English
 
-[Download Satr V1 for Android](https://github.com/xent-labs/Satr/releases/download/V1/Satr-V1.apk). Install the APK and start dictating in Levantine or Modern Standard Arabic. Live transcription, audio file import, encrypted drafts and Word export work on device without an account or a separate download.
+[Download Satr V1 for Android](https://github.com/xent-labs/Satr/releases/latest/download/Satr-V1.apk). Install the APK and start dictating in Levantine or Modern Standard Arabic. Live transcription, audio file import, encrypted drafts and Word export work on device without an account or a separate download.
 
-For a full build, use the matching source archive in [Releases](https://github.com/xent-labs/Satr/releases/tag/V1). A plain Git checkout builds the writing interface only.
+For a full build, use the matching source archive in [Releases](https://github.com/xent-labs/Satr/releases/latest). A plain Git checkout builds the writing interface only.
 
 ## الترخيص
 

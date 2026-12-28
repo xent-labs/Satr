@@ -90,8 +90,15 @@ section #archive{color:white;background:#171717;border-color:#171717}
 #dismiss svg{width:17px}
 .signal{margin:8px -22px 0;position:relative;height:118px}
 #ripples{position:absolute;width:100%;height:100%;inset:0;stroke-width:.7;opacity:.35}
-#seal svg{width:84px;height:84px;display:block;padding:9px}
-#seal{position:relative;border-radius:25px;background:linear-gradient(145deg,#383838,#080808);box-shadow:inset 0 0 0 1px #ffffff30,0 12px 25px #0002}
+#seal svg{width:84px;height:84px;display:block;padding:0}
+#seal{position:relative;border-radius:21px;background:#fff;color:#000;box-shadow:inset 0 0 0 1px #0001,0 10px 22px #0002}
+html.night #seal{background:#000;color:#fff;box-shadow:inset 0 0 0 1px #ffffff24,0 10px 22px #0005}
+@media(prefers-reduced-motion:no-preference){
+#about[open] #seal path:first-child{animation:satrWord .55s cubic-bezier(.2,.8,.2,1) both}
+#about[open] #seal path:last-child{animation:satrMarks .36s .24s cubic-bezier(.2,.8,.2,1) both}
+}
+@keyframes satrWord{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:none}}
+@keyframes satrMarks{from{opacity:0;transform:translateY(-7px)}to{opacity:1;transform:none}}
 .branding{font-size:30px;gap:10px}
 .branding span{background:linear-gradient(115deg,#bbb,#eee 48%,#ccc);color:#171717;font:600 14px sans-serif;padding:4px 10px;border-radius:9px}
 #about .introText{font-size:16px;margin:6px auto 20px;max-width:260px;line-height:1.75}
