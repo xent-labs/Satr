@@ -1,0 +1,73 @@
+plugins { id 'com.android.application' version '8.11.2' }
+def withSpeech = providers.gradleProperty('withSpeech').orNull == 'true'
+if (withSpeech && !file('local-speech/runtime.html').isFile()) {
+    throw new GradleException('Provide local-speech/runtime.html or omit -PwithSpeech=true')
+}
+android {
+    buildFeatures { buildConfig = true }
+    namespace 'io.madar.local'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'io.madar.local.community'
+        buildConfigField 'boolean', 'WITH_SPEECH', withSpeech.toString()
+        minSdk 26
+        targetSdk 35
+        versionCode 16
+        versionName 'V1'
+    }
+    sourceSets {
+        main.java.srcDir(withSpeech ? 'src/speech/java' : 'src/writing/java')
+        if (withSpeech) {
+            debug.manifest.srcFile 'src/speech/AndroidManifest.xml'
+            release.manifest.srcFile 'src/speech/AndroidManifest.xml'
+        }
+        main.assets.srcDirs = withSpeech ? ['local-speech'] : []
+        debug.assets.srcDirs = ['src/main/assets']
+        release.assets.srcDirs = ["$buildDir/compactAssets"]
+    }
+    buildTypes {
+        release {
+            debuggable false
+            jniDebuggable false
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+    androidResources { noCompress += ['pack','wasm'] }
+}
+
+
+
+
+
+
+def compactAssets = tasks.register('compactAssets', Exec) {
+    inputs.dir('src/main/assets')
+    inputs.files('release-assets.cjs', 'package-lock.json')
+    outputs.dir(layout.buildDirectory.dir('compactAssets'))
+    commandLine 'node', 'release-assets.cjs', layout.buildDirectory.dir('compactAssets').get().asFile
+}
+tasks.configureEach {
+    if (name == 'mergeReleaseAssets' || name == 'preReleaseBuild' || name == 'lintVitalAnalyzeRelease' || name == 'lintAnalyzeRelease') dependsOn(compactAssets)
+}
+
+
+tasks.register('compileCoreTests', JavaCompile) {
+    source files('src/main/java/io/madar/local/PcmStream.java',
+                 'src/main/java/io/madar/local/WordFile.java',
+                 'tests/PcmTest.java', 'tests/ExportTest.java')
+    classpath = files()
+    options.encoding = 'UTF-8'
+    destinationDirectory = layout.buildDirectory.dir('coreTests')
+}
+['PcmTest', 'ExportTest'].each { testName ->
+    tasks.register("run$testName", JavaExec) {
+        dependsOn('compileCoreTests')
+        classpath = files(layout.buildDirectory.dir('coreTests'))
+        mainClass = "io.madar.local.$testName"
+    }
+}
+tasks.register('coreTests') {
+    dependsOn('runPcmTest', 'runExportTest')
+}

@@ -1,0 +1,125 @@
+package io.madar.local;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import android.util.Base64;
+import android.widget.Toast;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyStore;
+import java.util.Arrays;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
+
+/** Per-installation key. Disk and keystore operations run on a serial worker. */
+final class PrivateNotes {
+    private static final String PROVIDER="AndroidKeyStore",ALIAS="satr.notes.v1";
+    private static final ExecutorService IO=Executors.newSingleThreadExecutor();
+    private static final Handler MAIN=new Handler(Looper.getMainLooper());
+    private static volatile PrivateNotes instance;
+    private final Context app;
+    private final SharedPreferences prefs;
+    private final SecretKey key;
+    private volatile String text,library;
+    private boolean scheduled,dirtyText,dirtyLibrary,warned;
+
+    static PrivateNotes get(){return instance;}
+    static void open(Context context,Runnable ready,Runnable unavailable){
+        Context app=context.getApplicationContext();
+        IO.execute(()->{
+            try{
+                if(instance==null)instance=new PrivateNotes(app);
+                MAIN.post(ready);
+            }catch(Exception e){MAIN.post(unavailable);}
+        });
+    }
+    private PrivateNotes(Context c)throws Exception{
+        app=c;
+        prefs=app.getSharedPreferences("last_transcript",Context.MODE_PRIVATE);
+        KeyStore ks=KeyStore.getInstance(PROVIDER);
+        ks.load(null);
+        if(ks.containsAlias(ALIAS)){
+            key=(SecretKey)ks.getKey(ALIAS,null);
+        }else{
+            if(prefs.contains("v1.text")||prefs.contains("v1.library"))throw new IOException();
+            KeyGenerator gen=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,PROVIDER);
+            gen.init(new KeyGenParameterSpec.Builder(ALIAS,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256).build());
+            key=gen.generateKey();
+        }
+        SharedPreferences.Editor transaction=prefs.edit();
+        text=restore("text","",transaction);
+        library=restore("library","[]",transaction);
+        new org.json.JSONArray(library);
+        if((prefs.contains("text")||prefs.contains("library"))&&!transaction.commit())throw new IOException();
+    }
+    private String restore(String field,String empty,SharedPreferences.Editor tx)throws Exception{
+        String encoded=prefs.getString("v1."+field,null);
+        if(encoded!=null){
+            String value=decrypt(field,encoded);
+            if(prefs.contains(field))tx.remove(field);
+            return value;
+        }
+        if(!prefs.contains(field))return empty;
+        String old=prefs.getString(field,empty);
+        String migrated=encrypt(field,old);
+        if(!old.equals(decrypt(field,migrated)))throw new IOException();
+        tx.putString("v1."+field,migrated).remove(field);
+        return old;
+    }
+    private String encrypt(String field,String plain)throws Exception{
+        Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.ENCRYPT_MODE,key);
+        cipher.updateAAD(field.getBytes(StandardCharsets.UTF_8));
+        byte[] iv=cipher.getIV(),body=cipher.doFinal(plain.getBytes(StandardCharsets.UTF_8));
+        if(iv.length!=12)throw new IOException();
+        byte[] bytes=Arrays.copyOf(iv,iv.length+body.length);
+        System.arraycopy(body,0,bytes,iv.length,body.length);
+        return Base64.encodeToString(bytes,Base64.NO_WRAP);
+    }
+    private String decrypt(String field,String encoded)throws Exception{
+        byte[] bytes=Base64.decode(encoded,Base64.NO_WRAP);
+        if(bytes.length<28)throw new IOException();
+        Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.DECRYPT_MODE,key,new GCMParameterSpec(128,bytes,0,12));
+        cipher.updateAAD(field.getBytes(StandardCharsets.UTF_8));
+        return new String(cipher.doFinal(bytes,12,bytes.length-12),StandardCharsets.UTF_8);
+    }
+    String text(){return text;}
+    String library(){return library;}
+    synchronized void setText(String value){text=value;dirtyText=true;queue();}
+    synchronized void setLibrary(String value){library=value;dirtyLibrary=true;queue();}
+    private void queue(){
+        if(!scheduled){scheduled=true;IO.execute(this::write);}
+    }
+    private void write(){
+        String t,l;
+        synchronized(this){
+            t=dirtyText?text:null;l=dirtyLibrary?library:null;
+            dirtyText=dirtyLibrary=scheduled=false;
+        }
+        try{
+            SharedPreferences.Editor edit=prefs.edit();
+            if(t!=null)edit.putString("v1.text",encrypt("text",t));
+            if(l!=null)edit.putString("v1.library",encrypt("library",l));
+            if(!edit.commit())throw new IOException();
+            warned=false;
+        }catch(Exception e){
+            synchronized(this){dirtyText|=t!=null;dirtyLibrary|=l!=null;}
+            if(!warned){
+                warned=true;
+                MAIN.post(()->Toast.makeText(app,"تعذّر حفظ النص المشفّر. صدّر نسخة قبل الإغلاق.",Toast.LENGTH_LONG).show());
+                MAIN.postDelayed(()->{synchronized(this){if(dirtyText||dirtyLibrary)queue();}},2000);
+            }
+        }
+    }
+}

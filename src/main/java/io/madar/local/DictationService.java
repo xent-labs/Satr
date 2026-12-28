@@ -1,0 +1,261 @@
+package io.madar.local;
+
+import android.app.*;
+import android.content.*;
+import android.content.pm.ServiceInfo;
+import android.media.*;
+import android.os.*;
+import android.webkit.*;
+import android.view.View;
+import android.util.Base64;
+import org.json.JSONObject;
+import java.io.*;
+import java.util.concurrent.*;
+import java.util.zip.GZIPInputStream;
+
+/** Microphone and recognizer live independently of the visible activity. */
+public final class DictationService extends Service {
+    private static final Handler MAIN=new Handler(Looper.getMainLooper());
+    private static final String CHANNEL="dictation", STOP="io.madar.local.STOP";
+    static final String ROOT="https://madar.invalid/";
+    private static WebView runtime;
+    private static int screens;
+    static void attach(Context c){screens++;prepare(c);}
+    static void detach(){screens--;releaseWhenIdle();}
+    private static void releaseWhenIdle(){
+        if(screens!=0||current!=null)return;
+        MAIN.postDelayed(()->{
+            if(screens==0&&current==null&&runtime!=null){
+                WebView old=runtime;runtime=null;old.destroy();status="loading";
+            }
+        },30000);
+    }
+    private static DictationService current;
+    private static volatile String status="loading",language="ar-Levantine",fixed="",pending="";
+    private static volatile long started,revision;
+    private static volatile int volume;
+    private volatile boolean recording,closed;
+    private String prefix;
+    private android.net.Uri file;
+    private static volatile boolean importing;
+    private static volatile long durationUs,ackCount;
+    static boolean available(){return runtime!=null&&!loading()&&!"broken".equals(status);}
+    static boolean loading(){return "loading".equals(status);}
+    private PowerManager.WakeLock lock;
+    private SharedPreferences prefs;
+    private final Semaphore slots=new Semaphore(8);
+    private final ArrayBlockingQueue<android.util.Pair<String,Integer>> queue=new ArrayBlockingQueue<>(600);
+    private volatile boolean inputDone,failed;
+    static boolean active(){return "live".equals(status)||"ending".equals(status);}
+    static synchronized String snapshot(long seen){
+        try{
+            JSONObject o=new JSONObject().put("state",status).put("lang",language).put("level",volume)
+                    .put("elapsed",SystemClock.elapsedRealtime()-started)
+                    .put("file",importing).put("progress",durationUs>0?Math.min(99,ackCount*10000000L/durationUs):-1);
+            long rev=revision;
+            if(rev!=seen&&rev!=0)o.put("revision",rev).put("fixed",fixed).put("pending",pending);
+            return o.toString();
+        }catch(Exception e){return "{}";}
+    }
+    static void configure(WebView w){
+        WebView.setWebContentsDebuggingEnabled(false);
+        w.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+        WebSettings settings=w.getSettings();
+        settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        settings.setDomStorageEnabled(false);
+        settings.setJavaScriptEnabled(true);
+        settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);settings.setBlockNetworkLoads(true);
+        Context app=w.getContext().getApplicationContext();
+        w.setWebViewClient(new WebViewClient(){
+            @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){return true;}
+            @Override public WebResourceResponse shouldInterceptRequest(WebView w,WebResourceRequest r){
+                String u=r.getUrl().toString();
+                if(u.startsWith(ROOT)) try{
+                    String name=u.substring(ROOT.length());
+                    if(!r.getMethod().equals("GET"))throw new IOException();
+                    switch(name){
+                        case "index.html": case "theme.js": case "app.js":
+                        case "style.css": case "plex.ttf": break;
+                        default:
+                            if(!BuildConfig.WITH_SPEECH || !name.matches("[a-zA-Z0-9_-][a-zA-Z0-9_.-]*[.](html|js|pack|wasm)"))
+                                throw new IOException();
+                    }
+                    InputStream in=app.getAssets().open(name);
+                    if(name.endsWith(".pack"))in=new GZIPInputStream(in,65536);
+                    String type=name.endsWith(".html")?"text/html":name.endsWith(".css")?"text/css":name.endsWith(".js")?"application/javascript":"application/octet-stream";
+                    return new WebResourceResponse(type,"UTF-8",in);
+                }catch(IOException ignored){}
+                return new WebResourceResponse("text/plain","UTF-8",null);
+            }
+            @Override public boolean onRenderProcessGone(WebView view,RenderProcessGoneDetail d){
+                if(view!=runtime)return false;
+                failRuntime();return true;
+            }
+        });
+    }
+    static void prepare(Context c){
+        if(!BuildConfig.WITH_SPEECH){status="writing";return;}
+        if(runtime!=null)return;
+        status="loading";
+        WebView w=new WebView(c.getApplicationContext());
+        runtime=w;
+        configure(w);
+        w.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT,false);
+        w.addJavascriptInterface(new Host(w),"Host");
+        w.loadUrl(ROOT+"runtime.html");
+        MAIN.postDelayed(()->{if(runtime==w&&status.equals("loading"))failRuntime();},60000);
+    }
+    static final class Host {
+        final WebView owner;
+        Host(WebView w){owner=w;}
+        private void dispatch(Runnable r){MAIN.post(()->{if(runtime==owner)r.run();});}
+        @JavascriptInterface public void ready(){dispatch(()->status="ready");}
+        @JavascriptInterface public void error(){dispatch(DictationService::failRuntime);}
+        @JavascriptInterface public void ack(){dispatch(()->{if(current!=null){ackCount++;current.slots.release();}});}
+        @JavascriptInterface public void words(String a,String b){dispatch(()->{
+            if(current!=null)current.publish(current.prefix+a,(a.isEmpty()||b.isEmpty()?"":" ")+b);
+        });}
+        @JavascriptInterface public void done(){dispatch(()->{if(current!=null)current.finishSession();});}
+    }
+    private static void failRuntime(){
+        WebView old=runtime;runtime=null;
+        if(current!=null){current.failed=true;current.finishSession();}
+        status="broken";if(old!=null)old.destroy();
+    }
+    static void requestStop(){MAIN.post(()->{if(current!=null)current.endInput();});}
+    private void endInput(){
+        if(closed||"ending".equals(status))return;
+        recording=false;status="ending";
+        MAIN.postDelayed(()->{if(current==this&&!closed)failRuntime();},45000);
+    }
+    private void publish(String a,String b){
+        synchronized(DictationService.class){fixed=a;pending=b;revision++;}
+        PrivateNotes.get().setText(a+b);
+    }
+    private Notification notification(){
+        NotificationManager manager=getSystemService(NotificationManager.class);
+        NotificationChannel channel=new NotificationChannel(CHANNEL,"الإملاء والتفريغ",NotificationManager.IMPORTANCE_LOW);
+        channel.setShowBadge(false);manager.createNotificationChannel(channel);
+        int flags=PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT;
+        PendingIntent open=PendingIntent.getActivity(this,1,new Intent(this,MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP),flags);
+        PendingIntent stop=PendingIntent.getService(this,2,new Intent(this,DictationService.class).setAction(STOP),flags);
+        Notification.Builder b=new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.mark)
+                .setContentTitle(importing?"سَطْر • تفريغ ملف":"سَطْر • الاستماع مستمر").setContentText("يُحفظ النص على جهازك. اضغط للعودة إلى التطبيق.")
+                .setOngoing(true).setOnlyAlertOnce(true).setUsesChronometer(true).setContentIntent(open)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .addAction(new Notification.Action.Builder(android.R.drawable.ic_media_pause,importing?"إيقاف التفريغ":"إيقاف الاستماع",stop).build());
+        if(Build.VERSION.SDK_INT>=31)b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
+        return b.build();
+    }
+    @Override public int onStartCommand(Intent intent,int flags,int id){
+        if(intent==null||STOP.equals(intent.getAction())){
+            if(current==this)endInput();else stopSelf();
+            return START_NOT_STICKY;
+        }
+        if(current!=null)return START_NOT_STICKY;
+        if(runtime==null||"loading".equals(status)){status="broken";stopSelf();return START_NOT_STICKY;}
+        try{
+            file=intent.getData();
+            importing=file!=null;durationUs=ackCount=0;
+            if(Build.VERSION.SDK_INT>=29){
+                int type=importing?ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC:
+                    (Build.VERSION.SDK_INT>=30?ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE:0);
+                startForeground(43,notification(),type);
+            }else startForeground(43,notification());
+            lock=getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Madar:Dictation");
+            lock.setReferenceCounted(false); renewLock();
+            prefs=getSharedPreferences("last_transcript",MODE_PRIVATE);
+            prefix=PrivateNotes.get().text();
+            if(!prefix.isEmpty())prefix+="\n\n";
+            language="ar".equals(intent.getStringExtra("lang"))?"ar":"ar-Levantine";
+            prefs.edit().remove("openEditor").apply();
+            synchronized(DictationService.class){fixed=PrivateNotes.get().text();pending="";revision++;status="live";}
+            current=this;recording=true;started=SystemClock.elapsedRealtime();
+            runtime.evaluateJavascript("worker.postMessage({lang:"+JSONObject.quote(language)+"})",null);
+            if(importing)new Thread(this::readFile,"SatrFile").start();
+            else new Thread(this::capture,"MadarMic").start();
+            new Thread(this::send,"MadarStream").start();
+        }catch(Exception e){failed=true;status="error";stopSelf();}
+        return START_NOT_STICKY;
+    }
+    private void renewLock(){
+        if(closed)return;
+        lock.acquire(300000L);
+        MAIN.postDelayed(this::renewLock,240000L);
+    }
+    private void readFile(){
+        try{
+            AudioImport.decode(this,file,()->recording,(b,n)->{
+                android.util.Pair<String,Integer> packet=android.util.Pair.create(Base64.encodeToString(b,0,n,Base64.NO_WRAP),intensity(b,n));
+                try{
+                    while(recording){
+                        if(queue.size()<6&&queue.offer(packet))return;
+                        Thread.sleep(12);
+                    }
+                }catch(InterruptedException e){Thread.currentThread().interrupt();}
+                throw new IOException();
+            },duration->durationUs=duration);
+        }catch(Exception e){if(recording)failed=true;}
+        finally{inputDone=true;recording=false;MAIN.post(this::endInput);}
+    }
+    @Override public void onTimeout(int id,int type){
+        if(current==this){failed=true;failRuntime();}else stopSelf();
+    }
+    private void capture(){
+        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO);
+        AudioRecord mic=null;
+        try{
+            mic=Microphone.open(this);
+            mic.startRecording();
+            if(mic.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)throw new IOException();
+            byte[] b=new byte[3200];
+            while(recording){
+                int n=mic.read(b,0,b.length);
+                if(n<=0)throw new IOException();
+                accept(b,n);
+            }
+        }catch(Exception e){failed=true;}
+        finally{if(mic!=null)mic.release();inputDone=true;recording=false;MAIN.post(this::endInput);}
+    }
+    private static int intensity(byte[] b,int n){
+        double sum=0;
+        for(int i=1;i<n;i+=2){int sample=(b[i]<<8)|(b[i-1]&255);sum+=(double)sample*sample;}
+        return (int)Math.min(100,Math.sqrt(sum*2/n)/45);
+    }
+    private void accept(byte[] b,int n)throws IOException{
+        volume=intensity(b,n);
+        if(!queue.offer(android.util.Pair.create(Base64.encodeToString(b,0,n,Base64.NO_WRAP),-1)))throw new IOException();
+    }
+    private void send(){
+        try{
+            while(!closed&&(!inputDone||!queue.isEmpty())){
+                android.util.Pair<String,Integer> data=queue.poll(120,TimeUnit.MILLISECONDS);
+                if(data==null)continue;
+                if(!slots.tryAcquire(12,TimeUnit.SECONDS))throw new IOException();
+                MAIN.post(()->{if(current==this&&!closed){
+                    if(data.second>=0)volume=data.second;
+                    runtime.evaluateJavascript("feed('"+data.first+"')",null);
+                }});
+            }
+            MAIN.post(()->{if(current==this&&!closed)runtime.evaluateJavascript("worker.postMessage({stop:true})",null);});
+        }catch(Exception e){MAIN.post(()->{if(current==this)failRuntime();});}
+    }
+    private void finishSession(){
+        if(closed)return;
+        closed=true;recording=false;volume=0;
+        publish((fixed+pending).trim(),"");
+        boolean noSpeech=importing&&fixed.equals(prefix.trim());
+        if(!failed&&!noSpeech)prefs.edit().putBoolean("openEditor",true).apply();
+        status=failed?"error":noSpeech?"empty":"done";current=null;
+        stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();
+    }
+    @Override public void onDestroy(){
+        closed=true;recording=false;
+        if(current==this){current=null;status="error";}
+        if(lock!=null&&lock.isHeld())lock.release();
+        releaseWhenIdle();super.onDestroy();
+    }
+    @Override public IBinder onBind(Intent i){return null;}
+}
