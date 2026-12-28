@@ -79,7 +79,7 @@ function syncNow(){
  const d=JSON.parse(Phone.snapshot(seen))
  if(d.state==='writing'){
   mode='writing'
-  .introText.textContent='مساحة عربية للكتابة والحفظ على جهازك وتصدير مستندات Word.'
+  $('.introText').textContent='مساحة عربية للكتابة والحفظ على جهازك وتصدير مستندات Word.'
   state.textContent='مساحة الكتابة'
   note.textContent='النسخة العامة لا تتضمّن التفريغ الصوتي'
   lang.hidden=true
@@ -118,7 +118,11 @@ function syncNow(){
    state.textContent='تفريغ الملف'+(d.progress>=0?' · '+d.progress+'٪':'…')
    note.textContent='معالجة محلية • الميكروفون متوقف'
   }
-  if(d.state==='ending'){mode='ending';btn.disabled=true;state.textContent='جارٍ إنهاء النص…'}
+  if(!d.file){
+   state.textContent=d.reconnecting?'إعادة وصل الميكروفون…':d.backlog>=30?'المعالجة متأخرة قليلاً':'أستمع الآن'
+   if(d.interrupted)note.textContent='انقطع الميكروفون للحظات. قد تنقص بعض الكلمات.'
+  }
+  if(d.state==='ending'){mode='ending';btn.disabled=true;state.textContent=d.backlog>=10?'إنهاء الصوت المتبقّي…':'جارٍ إنهاء النص…'}
  }else if(lastStatus!==d.state||wasLive||d.revision){
   volume=0
   if(d.state==='broken'){
@@ -131,7 +135,10 @@ function syncNow(){
    if(d.state==='done'||d.state==='ready'){
     if(Phone.takeEdit()){
      choose(defaultLang)
-     if(out.textContent.trim())finished(from)
+     if(out.textContent.trim()){
+      finished(from)
+      if(d.interrupted)message('انقطع الميكروفون أثناء الجلسة. راجع النص.')
+     }
      else state.textContent='لم ألتقط كلاماً'
     }else if(previous)state.textContent='مسودتك في التحرير'
    }
@@ -223,7 +230,7 @@ function frame(t){
  c.clearRect(-w/2,-backing/2,w,backing)
  const entry=reduced?1:1-Math.pow(1-clamp((t-epoch)/900),3)
  const dark=document.documentElement.classList.contains('night'),ink=dark?'241,241,241':'18,18,18'
- const f=fold,orb=transfer?Math.min(h*.34,w*.325):Math.min(.325*w,Math.max(h,sky.parentNode.clientHeight*.49)*.324)
+ const f=fold,orb=transfer?Math.min(h*.34,w*.325):Math.min(.325*w,Math.max(h,sky.parentNode.clientHeight*.49)*.324,h*.36/Math.max(.05,1-f))
  const radius=orb*(.84+.16*entry)*(1+.024*Math.sin(phase*1.54))
  const half=Math.min(h*.465,backing*.45)
  const wave=Math.min(41,half*.79)
@@ -378,6 +385,11 @@ if(previous){
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&mode==='ready'){endTransition();persist()}})
 page('record');requestAnimationFrame(frame);syncNow()
+if(previous&&mode!=='live'&&mode!=='ending'&&Phone.takeRecovery()){
+ page('edit')
+ editor.scrollTop=editor.scrollHeight
+ message('استعدنا آخر مسوّدة محفوظة على الجهاز')
+}
 
 
 

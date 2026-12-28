@@ -123,6 +123,7 @@ public class MainActivity extends Activity {
             draft.edit().remove("openEditor").apply();
             return true;
         }
+        @JavascriptInterface public boolean takeRecovery(){return PrivateNotes.get().takeRecovery();}
         @JavascriptInterface public String restore(){return PrivateNotes.get().text();}
         @JavascriptInterface public void save(String value){
             if(!DictationService.active())PrivateNotes.get().setText(value);

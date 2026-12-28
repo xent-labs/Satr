@@ -27,6 +27,9 @@ final class PrivateNotes {
     private static volatile PrivateNotes instance;
     private final Context app;
     private final SharedPreferences prefs;
+    private final android.util.AtomicFile checkpoint;
+    private boolean sessionOpen,recovered;
+    private static final String OPEN="session.open";
     private final SecretKey key;
     private volatile String text,library;
     private boolean scheduled,dirtyText,dirtyLibrary,warned;
@@ -44,12 +47,13 @@ final class PrivateNotes {
     private PrivateNotes(Context c)throws Exception{
         app=c;
         prefs=app.getSharedPreferences("last_transcript",Context.MODE_PRIVATE);
+        checkpoint=new android.util.AtomicFile(new java.io.File(app.getNoBackupFilesDir(),"draft.checkpoint"));
         KeyStore ks=KeyStore.getInstance(PROVIDER);
         ks.load(null);
         if(ks.containsAlias(ALIAS)){
             key=(SecretKey)ks.getKey(ALIAS,null);
         }else{
-            if(prefs.contains("v1.text")||prefs.contains("v1.library"))throw new IOException();
+            if(prefs.contains("v1.text")||prefs.contains("v1.library")||checkpoint.getBaseFile().exists())throw new IOException();
             KeyGenerator gen=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,PROVIDER);
             gen.init(new KeyGenParameterSpec.Builder(ALIAS,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
@@ -57,10 +61,21 @@ final class PrivateNotes {
             key=gen.generateKey();
         }
         SharedPreferences.Editor transaction=prefs.edit();
-        text=restore("text","",transaction);
+        boolean repaired=false;
+        try{
+            if(!prefs.contains("v1.text")&&!prefs.contains("text")&&checkpoint.getBaseFile().exists())
+                throw new IOException("Missing primary draft");
+            text=restore("text","",transaction);
+        }catch(Exception damaged){
+            String encrypted=new String(checkpoint.readFully(),StandardCharsets.UTF_8);
+            text=decrypt("checkpoint",encrypted);
+            transaction.putString("v1.text",encrypt("text",text)).remove("text");
+            repaired=true;
+        }
+        recovered=(repaired||prefs.getBoolean(OPEN,false))&&!text.isEmpty();
         library=restore("library","[]",transaction);
         new org.json.JSONArray(library);
-        if((prefs.contains("text")||prefs.contains("library"))&&!transaction.commit())throw new IOException();
+        if((repaired||prefs.contains("text")||prefs.contains("library"))&&!transaction.commit())throw new IOException();
     }
     private String restore(String field,String empty,SharedPreferences.Editor tx)throws Exception{
         String encoded=prefs.getString("v1."+field,null);
@@ -94,6 +109,28 @@ final class PrivateNotes {
         cipher.updateAAD(field.getBytes(StandardCharsets.UTF_8));
         return new String(cipher.doFinal(bytes,12,bytes.length-12),StandardCharsets.UTF_8);
     }
+    synchronized boolean takeRecovery(){
+        if(!recovered)return false;
+        recovered=false;
+        prefs.edit().remove(OPEN).apply();
+        return true;
+    }
+    synchronized void session(boolean open){
+        sessionOpen=open;
+        dirtyText=true;
+        queue();
+    }
+    private void saveCheckpoint(String value)throws Exception{
+        byte[] data=encrypt("checkpoint",value).getBytes(StandardCharsets.UTF_8);
+        java.io.FileOutputStream stream=checkpoint.startWrite();
+        try{
+            stream.write(data);
+            checkpoint.finishWrite(stream);
+        }catch(Exception e){
+            checkpoint.failWrite(stream);
+            throw e;
+        }
+    }
     String text(){return text;}
     String library(){return library;}
     synchronized void setText(String value){text=value;dirtyText=true;queue();}
@@ -103,23 +140,29 @@ final class PrivateNotes {
     }
     private void write(){
         String t,l;
+        boolean open;
         synchronized(this){
+            open=sessionOpen;
             t=dirtyText?text:null;l=dirtyLibrary?library:null;
             dirtyText=dirtyLibrary=scheduled=false;
         }
         try{
             SharedPreferences.Editor edit=prefs.edit();
-            if(t!=null)edit.putString("v1.text",encrypt("text",t));
+            if(t!=null){
+                if(t.isEmpty())checkpoint.delete();
+                edit.putString("v1.text",encrypt("text",t)).putBoolean(OPEN,open);
+            }
             if(l!=null)edit.putString("v1.library",encrypt("library",l));
             if(!edit.commit())throw new IOException();
+            if(t!=null&&!t.isEmpty())saveCheckpoint(t);
             warned=false;
         }catch(Exception e){
             synchronized(this){dirtyText|=t!=null;dirtyLibrary|=l!=null;}
             if(!warned){
                 warned=true;
                 MAIN.post(()->Toast.makeText(app,"تعذّر حفظ النص المشفّر. صدّر نسخة قبل الإغلاق.",Toast.LENGTH_LONG).show());
-                MAIN.postDelayed(()->{synchronized(this){if(dirtyText||dirtyLibrary)queue();}},2000);
             }
+            MAIN.postDelayed(()->{synchronized(this){if(dirtyText||dirtyLibrary)queue();}},2000);
         }
     }
 }

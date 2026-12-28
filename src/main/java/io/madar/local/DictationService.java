@@ -30,7 +30,17 @@ public final class DictationService extends Service {
             }
         },30000);
     }
-    private static DictationService current;
+    private static volatile DictationService current;
+    private final SessionGuard guard=new SessionGuard();
+    private volatile boolean reconnecting;
+    private static volatile boolean interrupted;
+    private final Runnable drainCheck=new Runnable(){
+        public void run(){
+            if(current!=DictationService.this||closed||!"ending".equals(status))return;
+            if(guard.stalled(SystemClock.elapsedRealtime()))failRuntime();
+            else MAIN.postDelayed(this,1000);
+        }
+    };
     private static volatile String status="loading",language="ar-Levantine",fixed="",pending="";
     private static volatile long started,revision;
     private static volatile int volume;
@@ -52,6 +62,9 @@ public final class DictationService extends Service {
             JSONObject o=new JSONObject().put("state",status).put("lang",language).put("level",volume)
                     .put("elapsed",SystemClock.elapsedRealtime()-started)
                     .put("file",importing).put("progress",durationUs>0?Math.min(99,ackCount*10000000L/durationUs):-1);
+            DictationService session=current;
+            o.put("reconnecting",session!=null&&session.reconnecting)
+             .put("backlog",session==null?0:session.queue.size()).put("interrupted",interrupted);
             long rev=revision;
             if(rev!=seen&&rev!=0)o.put("revision",rev).put("fixed",fixed).put("pending",pending);
             return o.toString();
@@ -112,7 +125,7 @@ public final class DictationService extends Service {
         private void dispatch(Runnable r){MAIN.post(()->{if(runtime==owner)r.run();});}
         @JavascriptInterface public void ready(){dispatch(()->status="ready");}
         @JavascriptInterface public void error(){dispatch(DictationService::failRuntime);}
-        @JavascriptInterface public void ack(){dispatch(()->{if(current!=null){ackCount++;current.slots.release();}});}
+        @JavascriptInterface public void ack(){dispatch(()->{if(current!=null){ackCount++;current.guard.progress(SystemClock.elapsedRealtime());current.slots.release();}});}
         @JavascriptInterface public void words(String a,String b){dispatch(()->{
             if(current!=null)current.publish(current.prefix+a,(a.isEmpty()||b.isEmpty()?"":" ")+b);
         });}
@@ -127,9 +140,11 @@ public final class DictationService extends Service {
     private void endInput(){
         if(closed||"ending".equals(status))return;
         recording=false;status="ending";
-        MAIN.postDelayed(()->{if(current==this&&!closed)failRuntime();},45000);
+        guard.progress(SystemClock.elapsedRealtime());
+        MAIN.postDelayed(drainCheck,1000);
     }
     private void publish(String a,String b){
+        guard.progress(SystemClock.elapsedRealtime());
         synchronized(DictationService.class){fixed=a;pending=b;revision++;}
         PrivateNotes.get().setText(a+b);
     }
@@ -172,6 +187,7 @@ public final class DictationService extends Service {
             language="ar".equals(intent.getStringExtra("lang"))?"ar":"ar-Levantine";
             prefs.edit().remove("openEditor").apply();
             synchronized(DictationService.class){fixed=PrivateNotes.get().text();pending="";revision++;status="live";}
+            interrupted=false;PrivateNotes.get().session(true);
             current=this;recording=true;started=SystemClock.elapsedRealtime();
             runtime.evaluateJavascript("worker.postMessage({lang:"+JSONObject.quote(language)+"})",null);
             if(importing)new Thread(this::readFile,"SatrFile").start();
@@ -207,16 +223,27 @@ public final class DictationService extends Service {
         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO);
         AudioRecord mic=null;
         try{
-            mic=Microphone.open(this);
-            mic.startRecording();
-            if(mic.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)throw new IOException();
             byte[] b=new byte[3200];
             while(recording){
+                if(mic==null){
+                    mic=Microphone.open(this);
+                    mic.startRecording();
+                    if(mic.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)throw new IOException();
+                }
                 int n=mic.read(b,0,b.length);
+                if(n==AudioRecord.ERROR_DEAD_OBJECT && recording && guard.mayReconnect(SystemClock.elapsedRealtime())){
+                    interrupted=true;
+                    reconnecting=true;
+                    mic.release();
+                    mic=null;
+                    Thread.sleep(250);
+                    continue;
+                }
                 if(n<=0)throw new IOException();
+                reconnecting=false;
                 accept(b,n);
             }
-        }catch(Exception e){failed=true;}
+        }catch(Exception e){if(recording)failed=true;}
         finally{if(mic!=null)mic.release();inputDone=true;recording=false;MAIN.post(this::endInput);}
     }
     private static int intensity(byte[] b,int n){
@@ -233,7 +260,7 @@ public final class DictationService extends Service {
             while(!closed&&(!inputDone||!queue.isEmpty())){
                 android.util.Pair<String,Integer> data=queue.poll(120,TimeUnit.MILLISECONDS);
                 if(data==null)continue;
-                if(!slots.tryAcquire(12,TimeUnit.SECONDS))throw new IOException();
+                if(!slots.tryAcquire(45,TimeUnit.SECONDS))throw new IOException();
                 MAIN.post(()->{if(current==this&&!closed){
                     if(data.second>=0)volume=data.second;
                     runtime.evaluateJavascript("feed('"+data.first+"')",null);
@@ -246,6 +273,8 @@ public final class DictationService extends Service {
         if(closed)return;
         closed=true;recording=false;volume=0;
         publish((fixed+pending).trim(),"");
+        MAIN.removeCallbacks(drainCheck);
+        if(!failed)PrivateNotes.get().session(false);
         boolean noSpeech=importing&&fixed.equals(prefix.trim());
         if(!failed&&!noSpeech)prefs.edit().putBoolean("openEditor",true).apply();
         status=failed?"error":noSpeech?"empty":"done";current=null;
@@ -254,6 +283,7 @@ public final class DictationService extends Service {
     @Override public void onDestroy(){
         closed=true;recording=false;
         if(current==this){current=null;status="error";}
+        MAIN.removeCallbacks(drainCheck);
         if(lock!=null&&lock.isHeld())lock.release();
         releaseWhenIdle();super.onDestroy();
     }

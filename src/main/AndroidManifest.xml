@@ -1,6 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
  <application android:usesCleartextTraffic="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/private_data" android:allowBackup="false" android:label="سَطْر" android:icon="@drawable/orbit" android:theme="@style/Madar" android:supportsRtl="true">
- <activity android:launchMode="singleTop" android:name=".MainActivity" android:windowSoftInputMode="adjustResize" android:screenOrientation="portrait" android:exported="true">
+ <activity android:launchMode="singleTop" android:name=".MainActivity" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" android:exported="true">
  <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
  </activity>
  </application>

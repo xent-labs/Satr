@@ -42,3 +42,9 @@ Keep recognition work off the UI thread. The service prepends any existing draft
 These are integration checks to run on your device. The included JVM tests cover PCM conversion and DOCX generation independently of recognition.
 
 Keep private assets, recordings, keys and generated packages out of commits. Review the licensing and redistribution terms of every external component before distributing a combined build.
+
+## Interrupted sessions
+
+After stop, the drain watchdog tracks the last acknowledgement or transcript update. A 45-second gap without progress ends the session. A full input queue or a 45-second wait for a free slot can also interrupt processing. The queue is finite, so slow devices can still fall behind.
+
+On an invalidated audio recorder, the service can reopen the microphone twice per 60-second retry window. The UI warns that words may be missing. After an interrupted process, the app opens the latest saved nonempty draft in the editor. It never restarts recording automatically. No unprocessed audio is recovered.

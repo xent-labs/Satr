@@ -12,7 +12,7 @@ android {
         buildConfigField 'boolean', 'WITH_SPEECH', withSpeech.toString()
         minSdk 26
         targetSdk 35
-        versionCode 16
+        versionCode 17
         versionName 'V1'
     }
     sourceSets {
@@ -56,12 +56,13 @@ tasks.configureEach {
 tasks.register('compileCoreTests', JavaCompile) {
     source files('src/main/java/io/madar/local/PcmStream.java',
                  'src/main/java/io/madar/local/WordFile.java',
+                 'src/main/java/io/madar/local/SessionGuard.java', 'tests/SessionTest.java',
                  'tests/PcmTest.java', 'tests/ExportTest.java')
     classpath = files()
     options.encoding = 'UTF-8'
     destinationDirectory = layout.buildDirectory.dir('coreTests')
 }
-['PcmTest', 'ExportTest'].each { testName ->
+['PcmTest', 'ExportTest', 'SessionTest'].each { testName ->
     tasks.register("run$testName", JavaExec) {
         dependsOn('compileCoreTests')
         classpath = files(layout.buildDirectory.dir('coreTests'))
@@ -69,5 +70,5 @@ tasks.register('compileCoreTests', JavaCompile) {
     }
 }
 tasks.register('coreTests') {
-    dependsOn('runPcmTest', 'runExportTest')
+    dependsOn('runPcmTest', 'runExportTest', 'runSessionTest')
 }

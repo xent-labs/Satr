@@ -193,3 +193,51 @@ body.handoff #clear{animation:enterControls .3s var(--travel) .12s both}
 }
 #secondary:has(#import[hidden]) #manual{background:#121212;color:white}
 .night #secondary:has(#import[hidden]) #manual{background:#eee;color:#121212}
+
+/* Keep controls reachable in split screen, landscape and with the keyboard open. */
+body{height:100vh;height:100dvh;width:100%;max-width:860px;margin-inline:auto;--edge:clamp(12px,5.4vw,36px)}
+main,#editor,section,#sky{margin-inline:clamp(10px,4vw,30px)}
+main,#editor{padding-inline:clamp(14px,5vw,36px);font-size:clamp(18px,5.2vw,24px)}
+#sky canvas{max-width:100%}
+#state{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.live #state{max-width:calc(100% - 78px)}
+#library{min-height:0}
+#rows strong{overflow-wrap:anywhere}
+#toast{max-width:min(92%,660px);text-align:center}
+@media(min-width:700px){body{--head:80px}header{height:var(--head)}#controls{max-width:640px}nav button{font-size:17px}}
+@media(max-width:365px){
+ #lang button{font-size:13px;padding:0 7px}
+ #brand b{font-size:23px}
+ #secondary button,#copy{gap:4px;font-size:13px}
+ section{gap:4px;padding-inline:5px}
+ section :is(#word,#archive){padding-inline:2px;gap:4px}
+ #state{font-size:13px}
+}
+@media(max-height:500px){
+ body{--head:46px;--wave-stage:58px}
+ header{height:var(--head)}
+ #top{min-height:16px}
+ #state{font-size:12px}
+ #time{bottom:-2px;font-size:11px}
+ footer{padding:5px 0}
+ #secondary{margin-top:5px}
+ #secondary button,#action{height:44px;font-size:15px}
+ body nav,.night body nav{margin-block:2px 4px;--inset:3px}
+ nav button{min-height:40px}
+ #jump{bottom:112px}
+ section{padding-block:3px}
+ #editor{margin-bottom:4px}
+ main,#editor{font-size:17px;line-height:1.55}
+ body[data-page=record] main{padding-block:calc(var(--morph)*7px)}
+}
+@media(max-height:355px){
+ .live #sky{visibility:hidden;flex:0 0 1px}
+ body.live[data-page=record] main{flex:1 1 0px}
+ body.live{--wave-stage:0px}
+ body[data-page=edit]:has(#editor:focus) header{display:none}
+ #toast{bottom:12px}
+}
+@media(max-height:265px){
+ body[data-page=edit]:has(#editor:focus) section{display:none}
+ body[data-page=record]:not(.live) #sky{flex:0 0 1px}
+}
