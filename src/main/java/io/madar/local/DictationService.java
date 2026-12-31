@@ -33,7 +33,13 @@ public final class DictationService extends Service {
     }
     private static volatile DictationService current;
     private final SessionGuard guard=new SessionGuard();
-    private volatile boolean reconnecting;
+    private volatile boolean reconnecting,silenced;
+    private final AudioManager.AudioRecordingCallback micWatch=new AudioManager.AudioRecordingCallback(){
+        @Override public void onRecordingConfigChanged(java.util.List<AudioRecordingConfiguration> configs){
+            if(Build.VERSION.SDK_INT<29)return;
+            for(AudioRecordingConfiguration c:configs)setSilenced(c.isClientSilenced());
+        }
+    };
     private static volatile boolean interrupted;
     private final Runnable drainCheck=new Runnable(){
         public void run(){
@@ -65,6 +71,7 @@ public final class DictationService extends Service {
                     .put("file",importing).put("progress",durationUs>0?Math.min(99,ackCount*10000000L/durationUs):-1);
             DictationService session=current;
             o.put("reconnecting",session!=null&&session.reconnecting)
+             .put("silenced",session!=null&&session.silenced)
              .put("backlog",session==null?0:session.queue.size()).put("interrupted",interrupted);
             long rev=revision;
             if(rev!=seen&&rev!=0)o.put("revision",rev).put("fixed",fixed).put("pending",pending);
@@ -151,6 +158,24 @@ public final class DictationService extends Service {
         synchronized(DictationService.class){fixed=a;pending=b;revision++;}
         PrivateNotes.get().setText(a+b);
     }
+    /** Android keeps delivering zeros while a call or the privacy switch owns the microphone. */
+    private void watch(AudioRecord mic){
+        if(Build.VERSION.SDK_INT<29)return;
+        mic.registerAudioRecordingCallback(getMainExecutor(),micWatch);
+        AudioRecordingConfiguration now=mic.getActiveRecordingConfiguration();
+        boolean quiet=now!=null&&now.isClientSilenced();
+        MAIN.post(()->setSilenced(quiet));
+    }
+    private void release(AudioRecord mic){
+        if(Build.VERSION.SDK_INT>=29)try{mic.unregisterAudioRecordingCallback(micWatch);}catch(IllegalArgumentException ignored){}
+        mic.release();
+    }
+    private void setSilenced(boolean on){
+        if(current!=this||closed||!recording||on==silenced)return;
+        silenced=on;
+        if(on)interrupted=true;
+        getSystemService(NotificationManager.class).notify(43,notification());
+    }
     private Notification notification(){
         NotificationManager manager=getSystemService(NotificationManager.class);
         NotificationChannel channel=new NotificationChannel(CHANNEL,"الإملاء والتفريغ",NotificationManager.IMPORTANCE_LOW);
@@ -160,7 +185,9 @@ public final class DictationService extends Service {
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP),flags);
         PendingIntent stop=PendingIntent.getService(this,2,new Intent(this,DictationService.class).setAction(STOP),flags);
         Notification.Builder b=new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.mark)
-                .setContentTitle(importing?"سَطْر • تفريغ ملف":"سَطْر • الاستماع مستمر").setContentText("يُحفظ النص على جهازك. اضغط للعودة إلى التطبيق.")
+                .setContentTitle(importing?"سَطْر • تفريغ ملف":silenced?"سَطْر • الميكروفون مكتوم":"سَطْر • الاستماع مستمر")
+                .setContentText(silenced?"لا يصل صوتك الآن. أنهِ المكالمة أو فعّل الميكروفون.":"يُحفظ النص على جهازك. اضغط للعودة إلى التطبيق.")
+                .setWhen(System.currentTimeMillis()-(current==this?SystemClock.elapsedRealtime()-started:0))
                 .setOngoing(true).setOnlyAlertOnce(true).setUsesChronometer(true).setContentIntent(open)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .addAction(new Notification.Action.Builder(android.R.drawable.ic_media_pause,importing?"إيقاف التفريغ":"إيقاف الاستماع",stop).build());
@@ -233,12 +260,13 @@ public final class DictationService extends Service {
                     mic=Microphone.open(this);
                     mic.startRecording();
                     if(mic.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)throw new IOException();
+                    watch(mic);
                 }
                 int n=mic.read(b,0,b.length);
                 if(n==AudioRecord.ERROR_DEAD_OBJECT && recording && guard.mayReconnect(SystemClock.elapsedRealtime())){
                     interrupted=true;
                     reconnecting=true;
-                    mic.release();
+                    release(mic);
                     mic=null;
                     Thread.sleep(250);
                     continue;
@@ -248,7 +276,7 @@ public final class DictationService extends Service {
                 accept(b,n);
             }
         }catch(Exception e){if(recording)failed=true;}
-        finally{if(mic!=null)mic.release();inputDone=true;recording=false;MAIN.post(this::endInput);}
+        finally{if(mic!=null)release(mic);inputDone=true;recording=false;MAIN.post(this::endInput);}
     }
     private static int intensity(byte[] b,int n){
         double sum=0;

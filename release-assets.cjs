@@ -1,7 +1,7 @@
 // Build-time only. Preserve Java/WebView entry points, never ship source maps.
 const fs=require('node:fs'),path=require('node:path'),{minify}=require('terser')
 const source='src/main/assets',target=process.argv[2]
-const reserved=['worker','feed','syncNow','failure','denied','saved','onmessage']
+const reserved=['worker','feed','syncNow','wake','failure','denied','saved','onmessage']
 async function compact(code){
  const r=await minify(code,{compress:{passes:2,top_retain:reserved},mangle:{toplevel:true,reserved},format:{comments:false},sourceMap:false})
  return r.code

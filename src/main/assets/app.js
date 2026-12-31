@@ -136,6 +136,10 @@ function syncNow(force){
   if(!d.file){
    state.textContent=d.reconnecting?'إعادة وصل الميكروفون…':d.backlog>=30?'المعالجة متأخرة قليلاً':'أستمع الآن'
    if(d.interrupted)note.textContent='انقطع الميكروفون للحظات. قد تنقص بعض الكلمات.'
+   if(d.silenced){
+    state.textContent='الميكروفون مكتوم'
+    note.textContent='لا يصل صوتك الآن. أنهِ المكالمة أو فعّل الميكروفون.'
+   }
   }
   if(d.state==='ending'){mode='ending';btn.disabled=true;state.textContent=d.backlog>=10?'إنهاء الصوت المتبقّي…':'جارٍ إنهاء النص…'}
  }else if(lastStatus!==d.state||wasLive||d.revision){
@@ -166,9 +170,15 @@ function syncNow(force){
 
  }
  lastStatus=d.state
- if(!document.hidden)pollTimer=setTimeout(syncNow,running?90:260)
+ const brisk=d.state==='loading'||performance.now()-touched<rest
+ if(!document.hidden)pollTimer=setTimeout(syncNow,running?90:brisk?260:2000)
 }
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncNow();else clearTimeout(pollTimer)})
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){wake();syncNow()}else clearTimeout(pollTimer)})
+document.addEventListener('pointerdown',()=>{
+ const idle=performance.now()-touched>=rest
+ wake()
+ if(idle&&mode!=='writing')syncNow()
+},{passive:true})
 function render(fixed,pending){
  if(!(base+fixed+pending).trim()){out.replaceChildren();copy.disabled=true;previous='';return}
  let span=document.createElement('span');span.id='pending';span.textContent=pending
@@ -201,14 +211,24 @@ const clamp=x=>Math.min(1,Math.max(0,x))
 
 new ResizeObserver(()=>{if(follow&&document.body.classList.contains('live'))out.scrollTop=out.scrollHeight}).observe(out)
 const sky=$('#sky')
+// Drawing stops when the stage is hidden or nobody has touched the idle screen for a while.
+const rest=12000
+let touched=performance.now(),ticking=false,calm=1
+function wake(){
+ touched=performance.now()
+ if(!ticking){ticking=true;requestAnimationFrame(frame)}
+}
+new ResizeObserver(wake).observe(sky)
 function frame(t){
+ const busy=document.body.classList.contains('live')||!!transfer||fold!==0
+ if(!sky.clientWidth||(!busy&&!calm&&t-touched>rest)){ticking=false;return}
  requestAnimationFrame(frame)
- if(!sky.clientWidth)return
  if(epoch===undefined)epoch=t
  const target=Number(document.body.classList.contains('live'))
  const dt=Math.max(0,Math.min(64,t-prev))
  if(dt<((target||fold!==target||t-epoch<1100)?12:30))return
  prev=t
+ calm=clamp(calm+(!busy&&t-touched>rest?-dt:dt)/1500)
  // Smooth critically damped tracking allows a reversal even mid-gesture.
  if(reduced){fold=target;speed=0}
  else{
@@ -216,7 +236,7 @@ function frame(t){
   fold=clamp(target+(v+(speed+v)*time)*decay)
   speed=(speed-(speed+v)*time)*decay
   if(Math.abs(fold-target)<.0015&&Math.abs(speed)<.002){fold=target;speed=0}
-  phase+=dt*.001
+  phase+=dt*.001*calm
  }
  if(fold!==target||sky.dataset.pose!==String(target)){
   document.body.style.setProperty('--morph',fold.toFixed(5))
@@ -345,6 +365,7 @@ function page(id){
  if(id==='edit'&&editor.value!==out.textContent)editor.value=out.textContent
  if(id==='saved')list()
  editActions()
+ wake()
  jump.hidden=id!=='record'||!document.body.classList.contains('live')||follow
 }
 for(const tab of document.querySelectorAll('nav button'))tab.onclick=()=>{if(tab.dataset.tab===document.body.dataset.page)return;editor.classList.add('manual');page(tab.dataset.tab)}
@@ -372,10 +393,21 @@ function storeEntry(){
 }
 $('#archive').onclick=storeEntry
 search.oninput=list
+// Compare letters only: hamza seats, diacritics, tatweel and digit style should not hide a match.
+function plain(value){
+ return value.normalize('NFKD').replace(/[\p{M}\u0640]/gu,'').replace(/\u0671/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه')
+  .replace(/[٠-٩]/g,d=>d.charCodeAt(0)-0x660).toLowerCase()
+}
+const folded=new WeakMap()
+function matches(item,query){
+ if(!folded.has(item))folded.set(item,plain(item.text))
+ return folded.get(item).includes(query)
+}
 function list(){
  rows.replaceChildren()
+ const query=plain(search.value.trim())
  for(const item of entries){
- if(!item.text.toLowerCase().includes(search.value.trim().toLowerCase()))continue
+ if(!matches(item,query))continue
  let row=document.createElement('div'),load=document.createElement('button'),remove=document.createElement('button')
  let title=document.createElement('strong'),meta=document.createElement('small')
  title.textContent=item.text.trim().slice(0,100);meta.textContent=new Date(item.date).toLocaleString('ar',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})
@@ -400,12 +432,15 @@ if(previous){
  requestAnimationFrame(()=>{out.scrollTop=out.scrollHeight})
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&mode==='ready'){endTransition();persist()}})
-page('record');requestAnimationFrame(frame);syncNow()
+page('record');syncNow()
 if(previous&&mode!=='live'&&mode!=='ending'&&Phone.takeRecovery()){
  page('edit')
  editor.scrollTop=editor.scrollHeight
  message('استعدنا آخر مسوّدة محفوظة على الجهاز')
 }
+const storage=Phone.storageNotice()
+if(storage)message(storage==='repaired'?'استعدنا نصوصك المحفوظة من نسختها الاحتياطية.':'تعذّرت قراءة بعض النصوص. احتفظنا ببياناتها ولم نحذفها.',6000)
+$('#about small').textContent='SATR  ·  V1  ·  '+Phone.build()
 
 
 

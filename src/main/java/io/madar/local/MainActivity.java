@@ -137,6 +137,8 @@ public class MainActivity extends Activity {
             draft.edit().remove("openEditor").apply();
             return true;
         }
+        @JavascriptInterface public String storageNotice(){return PrivateNotes.get().takeNotice();}
+        @JavascriptInterface public int build(){return BuildConfig.VERSION_CODE;}
         @JavascriptInterface public String dialect(){return draft.getString("dialect","");}
         @JavascriptInterface public void setDialect(String code){draft.edit().putString("dialect",code).apply();}
         @JavascriptInterface public String restore(){return PrivateNotes.get().text();}
@@ -184,7 +186,7 @@ public class MainActivity extends Activity {
     @Override protected void onResume(){
         super.onResume();foreground=true;
         if(pendingStart)listen();else importAudio();
-        if(web!=null)js("window.syncNow?.()");
+        if(web!=null)js("window.wake?.();window.syncNow?.()");
     }
     @Override protected void onPause(){foreground=false;super.onPause();}
     @Override protected void onDestroy(){if(web!=null)web.destroy();web=null;DictationService.detach();super.onDestroy();}

@@ -27,12 +27,13 @@ final class PrivateNotes {
     private static volatile PrivateNotes instance;
     private final Context app;
     private final SharedPreferences prefs;
-    private final android.util.AtomicFile checkpoint;
+    private final android.util.AtomicFile checkpoint,libraryCopy;
     private boolean sessionOpen,recovered;
     private static final String OPEN="session.open";
     private final SecretKey key;
     private volatile String text,library;
-    private boolean scheduled,dirtyText,dirtyLibrary,warned;
+    private boolean scheduled,dirtyText,dirtyLibrary,warned,changed;
+    private String notice="";
 
     static PrivateNotes get(){return instance;}
     static void open(Context context,Runnable ready,Runnable unavailable){
@@ -48,35 +49,60 @@ final class PrivateNotes {
         app=c;
         prefs=app.getSharedPreferences("last_transcript",Context.MODE_PRIVATE);
         checkpoint=new android.util.AtomicFile(new java.io.File(app.getNoBackupFilesDir(),"draft.checkpoint"));
+        libraryCopy=new android.util.AtomicFile(new java.io.File(app.getNoBackupFilesDir(),"library.checkpoint"));
         KeyStore ks=KeyStore.getInstance(PROVIDER);
         ks.load(null);
         if(ks.containsAlias(ALIAS)){
             key=(SecretKey)ks.getKey(ALIAS,null);
         }else{
-            if(prefs.contains("v1.text")||prefs.contains("v1.library")||checkpoint.getBaseFile().exists())throw new IOException();
+            if(prefs.contains("v1.text")||prefs.contains("v1.library")
+                ||checkpoint.getBaseFile().exists()||libraryCopy.getBaseFile().exists())throw new IOException();
             KeyGenerator gen=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,PROVIDER);
             gen.init(new KeyGenParameterSpec.Builder(ALIAS,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                 .setKeySize(256).build());
             key=gen.generateKey();
         }
+        // A keystore that cannot round-trip is unavailable, not evidence of damaged notes.
+        if(!"satr".equals(decrypt("probe",encrypt("probe","satr"))))throw new IOException();
         SharedPreferences.Editor transaction=prefs.edit();
-        boolean repaired=false;
-        try{
-            if(!prefs.contains("v1.text")&&!prefs.contains("text")&&checkpoint.getBaseFile().exists())
-                throw new IOException("Missing primary draft");
-            text=restore("text","",transaction);
-        }catch(Exception damaged){
-            String encrypted=new String(checkpoint.readFully(),StandardCharsets.UTF_8);
-            text=decrypt("checkpoint",encrypted);
-            transaction.putString("v1.text",encrypt("text",text)).remove("text");
-            repaired=true;
-        }
-        recovered=(repaired||prefs.getBoolean(OPEN,false))&&!text.isEmpty();
-        library=restore("library","[]",transaction);
-        new org.json.JSONArray(library);
-        if((repaired||prefs.contains("text")||prefs.contains("library"))&&!transaction.commit())throw new IOException();
+        text=load("text","",checkpoint,"checkpoint",transaction);
+        recovered=(changed||prefs.getBoolean(OPEN,false))&&!text.isEmpty();
+        library=load("library","[]",libraryCopy,"library.checkpoint",transaction);
+        if((changed||prefs.contains("text")||prefs.contains("library"))&&!transaction.commit())throw new IOException();
+        if(!libraryCopy.getBaseFile().exists()&&!"[]".equals(library))setLibrary(library);
     }
+    /** Primary, then its encrypted copy. If both are unreadable, keep the bytes aside and open without them. */
+    private String load(String field,String empty,android.util.AtomicFile copy,String copyField,SharedPreferences.Editor tx)throws Exception{
+        try{
+            if(!prefs.contains("v1."+field)&&!prefs.contains(field)&&copy.getBaseFile().exists())
+                throw new IOException("Missing primary");
+            return valid(field,restore(field,empty,tx));
+        }catch(Exception damaged){
+            if(prefs.contains(field))throw damaged;
+            String stamp="damaged."+field+"."+System.currentTimeMillis(),value,saved=null;
+            String primary=prefs.getString("v1."+field,null);
+            if(primary!=null)tx.putString(stamp,primary);
+            try{
+                saved=new String(copy.readFully(),StandardCharsets.UTF_8);
+                value=valid(field,decrypt(copyField,saved));
+                if(notice.isEmpty()&&field.equals("library"))notice="repaired";
+            }catch(Exception lost){
+                if(saved!=null)tx.putString(stamp+".copy",saved);
+                value=empty;
+                notice="lost";
+            }
+            tx.putString("v1."+field,encrypt(field,value));
+            changed=true;
+            return value;
+        }
+    }
+    private static String valid(String field,String value)throws Exception{
+        if(field.equals("library"))new org.json.JSONArray(value);
+        return value;
+    }
+    /** One-time report for the interface: empty, repaired or lost. */
+    synchronized String takeNotice(){String n=notice;notice="";return n;}
     private String restore(String field,String empty,SharedPreferences.Editor tx)throws Exception{
         String encoded=prefs.getString("v1."+field,null);
         if(encoded!=null){
@@ -125,14 +151,14 @@ final class PrivateNotes {
         dirtyText=true;
         queue();
     }
-    private void saveCheckpoint(String value)throws Exception{
-        byte[] data=encrypt("checkpoint",value).getBytes(StandardCharsets.UTF_8);
-        java.io.FileOutputStream stream=checkpoint.startWrite();
+    private void saveCopy(android.util.AtomicFile file,String field,String value)throws Exception{
+        byte[] data=encrypt(field,value).getBytes(StandardCharsets.UTF_8);
+        java.io.FileOutputStream stream=file.startWrite();
         try{
             stream.write(data);
-            checkpoint.finishWrite(stream);
+            file.finishWrite(stream);
         }catch(Exception e){
-            checkpoint.failWrite(stream);
+            file.failWrite(stream);
             throw e;
         }
     }
@@ -159,7 +185,8 @@ final class PrivateNotes {
             }
             if(l!=null)edit.putString("v1.library",encrypt("library",l));
             if(!edit.commit())throw new IOException();
-            if(t!=null&&!t.isEmpty())saveCheckpoint(t);
+            if(t!=null&&!t.isEmpty())saveCopy(checkpoint,"checkpoint",t);
+            if(l!=null)saveCopy(libraryCopy,"library.checkpoint",l);
             warned=false;
         }catch(Exception e){
             synchronized(this){dirtyText|=t!=null;dirtyLibrary|=l!=null;}

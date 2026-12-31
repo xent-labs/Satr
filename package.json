@@ -1,4 +1,7 @@
 {
+  "scripts": {
+    "test": "node tests/search.cjs"
+  },
   "devDependencies": {
     "terser": "5.44.1"
   }
