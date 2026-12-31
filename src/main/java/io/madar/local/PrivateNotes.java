@@ -115,6 +115,11 @@ final class PrivateNotes {
         prefs.edit().remove(OPEN).apply();
         return true;
     }
+    /** The interrupted draft has been shown, so the next launch must not announce it again. */
+    synchronized void acknowledge(){
+        recovered=false;
+        if(sessionOpen)session(false);
+    }
     synchronized void session(boolean open){
         sessionOpen=open;
         dirtyText=true;

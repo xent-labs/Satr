@@ -47,4 +47,6 @@ Keep private assets, recordings, keys and generated packages out of commits. Rev
 
 After stop, the drain watchdog tracks the last acknowledgement or transcript update. A 45-second gap without progress ends the session. A full input queue or a 45-second wait for a free slot can also interrupt processing. The queue is finite, so slow devices can still fall behind.
 
-On an invalidated audio recorder, the service can reopen the microphone twice per 60-second retry window. The UI warns that words may be missing. After an interrupted process, the app opens the latest saved nonempty draft in the editor. It never restarts recording automatically. No unprocessed audio is recovered.
+On an invalidated audio recorder, the service can reopen the microphone twice per 60-second retry window. The UI warns that words may be missing. When a session fails after producing words, the app opens the saved text in the editor and says that the session was interrupted. If the shared WebView renderer dies, the screen is rebuilt and the engine stays off until the user retries.
+
+After an interrupted process, the app opens the latest saved nonempty draft in the editor. It never restarts recording automatically. No unprocessed audio is recovered.

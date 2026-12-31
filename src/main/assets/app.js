@@ -9,6 +9,7 @@ importer.onclick=()=>{
  else pick()
 }
 const defaultLang='ar-Levantine'
+let previous=''
 function choose(code,locked=false){
  lang.value=code==='ar'?'ar':defaultLang
  for(const item of lang.children){
@@ -16,8 +17,8 @@ function choose(code,locked=false){
   item.setAttribute('aria-pressed',String(item.dataset.code===lang.value))
  }
 }
-for(const item of lang.children)item.onclick=()=>choose(item.dataset.code)
-choose(defaultLang)
+for(const item of lang.children)item.onclick=()=>{choose(item.dataset.code);Phone.setDialect(lang.value)}
+choose(Phone.dialect())
 let mode='loading',start=0,base='',follow=true,level=0,volume=0
 let transfer
 function endTransition(){
@@ -69,13 +70,27 @@ function reset(){
  mode='ready';importer.disabled=false;btn.disabled=false;choose(lang.value);label.textContent='بدء الإملاء'
  document.body.classList.remove('live');$('#secondary').inert=false;jump.hidden=true;lang.inert=false;state.textContent='جاهز للاستماع'
  note.textContent='يستمر الإملاء عند قفل الشاشة حتى تضغط إيقاف'
- clearBtn.disabled=!out.textContent;btn.onclick=()=>{importer.disabled=true;btn.disabled=true;choose(lang.value,true);Phone.begin(lang.value)}
+ clearBtn.disabled=!out.textContent;btn.onclick=begin
+}
+function listen(){importer.disabled=true;btn.disabled=true;choose(lang.value,true);Phone.begin(lang.value)}
+function begin(){
+ if(!out.textContent.trim())return listen()
+ ask('لديك مسودة سابقة','ابدأ نصاً جديداً وسنحفظ المسودة في «النصوص»، أو أكمل على المسودة نفسها.',()=>{
+  storeEntry();editor.value='';updateText('');listen()
+ },{yes:'نص جديد',no:'إكمال المسودة',other:listen})
+}
+// Words captured before a failure are already saved. Show them instead of an empty stage.
+function rescue(from){
+ if(!Phone.takeEdit()||!out.textContent.trim())return
+ finished(from)
+ message('انقطعت الجلسة. حُفظ النص الذي ظهر قبل الانقطاع.',5000)
 }
 function failure(msg){reset();state.textContent=msg}
 function denied(){failure('لم يُمنح إذن الميكروفون');note.textContent='اسمح باستخدام الميكروفون من أذونات التطبيق';label.textContent='فتح الإعدادات';btn.onclick=()=>{reset();Phone.settings()}}
 let seen=0,lastStatus='',pollTimer
-function syncNow(){
+function syncNow(force){
  clearTimeout(pollTimer)
+ if(force===true)lastStatus=''
  const d=JSON.parse(Phone.snapshot(seen))
  if(d.state==='writing'){
   mode='writing'
@@ -125,16 +140,15 @@ function syncNow(){
   if(d.state==='ending'){mode='ending';btn.disabled=true;state.textContent=d.backlog>=10?'إنهاء الصوت المتبقّي…':'جارٍ إنهاء النص…'}
  }else if(lastStatus!==d.state||wasLive||d.revision){
   volume=0
+  const from=wasLive?{card:out.getBoundingClientRect(),scroll:out.scrollTop,follow,sky:sky.getBoundingClientRect()}:null
   if(d.state==='broken'){
-   failure('تعذّر تحميل المحرّك');mode='broken';importer.disabled=true;label.textContent='إعادة المحاولة'
+   failure(wasLive?'توقّف محرّك التفريغ':'تعذّر تحميل المحرّك');rescue(from);mode='broken';importer.disabled=true;label.textContent='إعادة المحاولة'
    btn.onclick=()=>{Phone.retry();btn.disabled=true;lastStatus=''}
   }else if(d.state==='loading'){mode='loading';btn.disabled=true;state.textContent='جارٍ تحميل العربية…'}
   else{
-   const from=wasLive?{card:out.getBoundingClientRect(),scroll:out.scrollTop,follow,sky:sky.getBoundingClientRect()}:null
    reset()
    if(d.state==='done'||d.state==='ready'){
     if(Phone.takeEdit()){
-     choose(defaultLang)
      if(out.textContent.trim()){
       finished(from)
       if(d.interrupted)message('انقطع الميكروفون أثناء الجلسة. راجع النص.')
@@ -145,6 +159,7 @@ function syncNow(){
    if(d.state==='error'){
     state.textContent=d.file?'تعذّر تفريغ الملف':'توقّف التقاط الصوت'
     if(d.file)note.textContent='تأكد من سلامة الملف ودعم الهاتف لصيغته'
+    rescue(from)
    }
    if(d.state==='empty')state.textContent='لم ألتقط كلاماً من الملف'
   }
@@ -308,13 +323,14 @@ $('#manual').onclick=()=>{
  editor.setSelectionRange(end,end)
  editor.scrollTop=editor.scrollHeight
 }
-function message(msg){
- toast.textContent=msg;toast.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.hidden=true,2400)
+function message(msg,ms=2400){
+ toast.textContent=msg;toast.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.hidden=true,ms)
 }
-function ask(title,body,ok){
+function ask(title,body,ok,{yes='تأكيد',no='إلغاء',other}={}){
  $('#confirm strong').textContent=title;$('#confirm p').textContent=body
  $('#accept').onclick=()=>{confirmBox.close();ok()}
- $('#cancel').onclick=()=>confirmBox.close()
+ $('#cancel').onclick=()=>{confirmBox.close();other?.()}
+ $('#accept').textContent=yes;$('#cancel').textContent=no
  confirmBox.showModal()
 }
 function page(id){
@@ -375,7 +391,7 @@ function list(){
  if(!rows.children.length)rows.textContent=search.value?'لا توجد نتائج':'اضغط «حفظ نسخة» من شاشة التحرير لإضافة نص هنا.'
 }
 
-let previous=Phone.restore()
+previous=Phone.restore()
 if(previous){
  base=previous
  out.textContent=previous
@@ -404,8 +420,8 @@ for(let n=0;n<12;n++){
 }
 $('#brand').onclick=()=>about.showModal()
 $('#dismiss').onclick=()=>about.close()
-about.onclick=e=>{
- const b=about.getBoundingClientRect()
- if(e.target===about&&(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom))about.close()
+for(const box of [about,confirmBox])box.onclick=e=>{
+ const b=box.getBoundingClientRect()
+ if(e.target===box&&(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom))box.close()
 }
 $('#github').onclick=()=>Phone.github()

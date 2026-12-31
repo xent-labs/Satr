@@ -14,4 +14,8 @@ final class SessionGuard {
         }
         return ++retries <= 2;
     }
+    /** A failed session opens the editor only when it captured words worth showing. */
+    static boolean opensEditor(boolean failed, boolean importing, boolean added){
+        return added || (!failed && !importing);
+    }
 }

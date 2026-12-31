@@ -19,6 +19,9 @@ public final class ExportTest {
                         || !"مراكب من ورق.".equals(lines.item(1).getTextContent())
                         || xml.getElementsByTagName("w:rtl").getLength() != 2)
                     throw new AssertionError("Unexpected text or direction");
+                if (xml.getElementsByTagName("w:bidi").getLength() != 3
+                        || xml.getElementsByTagName("w:jc").getLength() != 0)
+                    throw new AssertionError("Paragraphs must follow the RTL leading edge");
                 System.out.println("PASS: DOCX Arabic, RTL, XML escaping and line breaks");
                 return;
             }

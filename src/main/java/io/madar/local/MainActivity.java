@@ -17,7 +17,7 @@ public class MainActivity extends Activity {
     private boolean night(){
         return (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES;
     }
-    private boolean foreground,pendingStart;
+    private boolean foreground,pendingStart,crashed;
     private String selected;
     private static final String MIC="android.permission.RECORD_AUDIO",NOTIFY="android.permission.POST_NOTIFICATIONS";
     private void js(String code){runOnUiThread(()->{if(web!=null)web.evaluateJavascript(code,null);});}
@@ -33,7 +33,7 @@ public class MainActivity extends Activity {
         });
         setContentView(frame);
         DictationService.configure(web);
-        DictationService.attach(this);
+        DictationService.attach(this,state!=null&&state.getBoolean("crashed"));
         web.addJavascriptInterface(new AudioBridge(),"Phone");
         PrivateNotes.open(this,()->{
             if(web!=null&&!isFinishing())web.loadUrl(DictationService.ROOT+"index.html");
@@ -44,6 +44,13 @@ public class MainActivity extends Activity {
                 .setCancelable(false).setPositiveButton("إعادة المحاولة",(d,i)->recreate())
                 .setNegativeButton("إغلاق",(d,i)->finish()).show();
         });
+    }
+    void rendererGone(WebView view){
+        if(view!=web)return;
+        web=null;crashed=true;
+        ((ViewGroup)view.getParent()).removeView(view);
+        view.destroy();
+        if(!isFinishing()&&!isDestroyed())recreate();
     }
     private String pendingWord;
     private android.net.Uri pendingAudio;
@@ -57,7 +64,7 @@ public class MainActivity extends Activity {
         catch(ActivityNotFoundException e){js("failure('تعذّر فتح الملفات')");}
     }
     private void importAudio(){
-        if(!foreground||pendingAudio==null)return;
+        if(web==null||!foreground||pendingAudio==null)return;
         if(!DictationService.available()||PrivateNotes.get()==null){
             if(DictationService.loading()){web.postDelayed(this::importAudio,250);return;}
             pendingAudio=null;js("failure('أعد اختيار الملف بعد التحميل')");return;
@@ -71,6 +78,7 @@ public class MainActivity extends Activity {
     }
     @Override protected void onSaveInstanceState(Bundle bundle){
         bundle.putString("selected",selected);
+        bundle.putBoolean("crashed",crashed);
         super.onSaveInstanceState(bundle);
     }
     private void saveWord(String text){
@@ -121,9 +129,16 @@ public class MainActivity extends Activity {
         @JavascriptInterface public boolean takeEdit(){
             if(!draft.getBoolean("openEditor",false))return false;
             draft.edit().remove("openEditor").apply();
+            PrivateNotes.get().acknowledge();
             return true;
         }
-        @JavascriptInterface public boolean takeRecovery(){return PrivateNotes.get().takeRecovery();}
+        @JavascriptInterface public boolean takeRecovery(){
+            if(!PrivateNotes.get().takeRecovery())return false;
+            draft.edit().remove("openEditor").apply();
+            return true;
+        }
+        @JavascriptInterface public String dialect(){return draft.getString("dialect","");}
+        @JavascriptInterface public void setDialect(String code){draft.edit().putString("dialect",code).apply();}
         @JavascriptInterface public String restore(){return PrivateNotes.get().text();}
         @JavascriptInterface public void save(String value){
             if(!DictationService.active())PrivateNotes.get().setText(value);
@@ -159,6 +174,10 @@ public class MainActivity extends Activity {
     }
     private void listen(){
         pendingStart=false;
+        if(!DictationService.available()){
+            if(!DictationService.loading())DictationService.prepare(this);
+            js("syncNow(true)");return;
+        }
         try{startForegroundService(new Intent(this,DictationService.class).putExtra("lang",selected));}
         catch(Exception e){js("failure('تعذّر بدء خدمة الميكروفون')");}
     }
@@ -168,5 +187,5 @@ public class MainActivity extends Activity {
         if(web!=null)js("window.syncNow?.()");
     }
     @Override protected void onPause(){foreground=false;super.onPause();}
-    @Override protected void onDestroy(){web.destroy();web=null;DictationService.detach();super.onDestroy();}
+    @Override protected void onDestroy(){if(web!=null)web.destroy();web=null;DictationService.detach();super.onDestroy();}
 }

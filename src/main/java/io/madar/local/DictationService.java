@@ -20,7 +20,8 @@ public final class DictationService extends Service {
     static final String ROOT="https://madar.invalid/";
     private static WebView runtime;
     private static int screens;
-    static void attach(Context c){screens++;prepare(c);}
+    /** After a renderer crash the engine stays off until the user retries, so a bad load cannot loop. */
+    static void attach(Context c,boolean afterCrash){screens++;if(!afterCrash||!"broken".equals(status))prepare(c);}
     static void detach(){screens--;releaseWhenIdle();}
     private static void releaseWhenIdle(){
         if(screens!=0||current!=null)return;
@@ -102,8 +103,10 @@ public final class DictationService extends Service {
                 return new WebResourceResponse("text/plain","UTF-8",null);
             }
             @Override public boolean onRenderProcessGone(WebView view,RenderProcessGoneDetail d){
-                if(view!=runtime)return false;
-                failRuntime();return true;
+                // Both WebViews share one renderer. Leaving either unhandled kills the whole app.
+                if(view==runtime)failRuntime();
+                else if(view.getContext() instanceof MainActivity)((MainActivity)view.getContext()).rendererGone(view);
+                return true;
             }
         });
     }
@@ -170,7 +173,6 @@ public final class DictationService extends Service {
             return START_NOT_STICKY;
         }
         if(current!=null)return START_NOT_STICKY;
-        if(runtime==null||"loading".equals(status)){status="broken";stopSelf();return START_NOT_STICKY;}
         try{
             file=intent.getData();
             importing=file!=null;durationUs=ackCount=0;
@@ -179,6 +181,8 @@ public final class DictationService extends Service {
                     (Build.VERSION.SDK_INT>=30?ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE:0);
                 startForeground(43,notification(),type);
             }else startForeground(43,notification());
+            // Android requires startForeground() even when the engine vanished before this call.
+            if(!available()){stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();return START_NOT_STICKY;}
             lock=getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Madar:Dictation");
             lock.setReferenceCounted(false); renewLock();
             prefs=getSharedPreferences("last_transcript",MODE_PRIVATE);
@@ -274,10 +278,10 @@ public final class DictationService extends Service {
         closed=true;recording=false;volume=0;
         publish((fixed+pending).trim(),"");
         MAIN.removeCallbacks(drainCheck);
-        if(!failed)PrivateNotes.get().session(false);
-        boolean noSpeech=importing&&fixed.equals(prefix.trim());
-        if(!failed&&!noSpeech)prefs.edit().putBoolean("openEditor",true).apply();
-        status=failed?"error":noSpeech?"empty":"done";current=null;
+        boolean added=!fixed.equals(prefix.trim());
+        if(!failed||!added)PrivateNotes.get().session(false);
+        if(SessionGuard.opensEditor(failed,importing,added))prefs.edit().putBoolean("openEditor",true).apply();
+        status=failed?"error":importing&&!added?"empty":"done";current=null;
         stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();
     }
     @Override public void onDestroy(){
