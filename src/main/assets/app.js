@@ -1,7 +1,7 @@
 'use strict'
 const $=q=>document.querySelector(q),btn=$('#action'),label=$('#action span'),state=$('#state'),note=$('#note'),out=$('main'),copy=$('#copy'),clearBtn=$('#clear'),lang=$('#lang'),jump=$('#jump')
 const copyEdit=document.querySelector('#copyEdit')
-copyEdit.onclick=()=>{Phone.copy(editor.value);message('تم النسخ')}
+copyEdit.onclick=()=>{Phone.copy(editor.value);tick(copyEdit);message('تم النسخ')}
 const importer=$('#import')
 importer.onclick=()=>{
  const pick=()=>Phone.importFile(lang.value)
@@ -17,8 +17,33 @@ function choose(code,locked=false){
   item.setAttribute('aria-pressed',String(item.dataset.code===lang.value))
  }
 }
-for(const item of lang.children)item.onclick=()=>{choose(item.dataset.code);Phone.setDialect(lang.value)}
+for(const item of lang.children)item.onclick=()=>{if(item.dataset.code!==lang.value)squash(lang);choose(item.dataset.code);Phone.setDialect(lang.value)}
 choose(Phone.dialect())
+// The sliding surface stretches while it travels, then settles.
+function squash(bar){
+ if(!reduced)bar.animate([{scale:'1 1'},{scale:'1.07 .86',offset:.35},{scale:'.98 1.03',offset:.75},{scale:'1 1'}],{duration:440,easing:'ease-out',pseudoElement:'::before'})
+}
+function tick(button){
+ if(!button.querySelector('.tick'))button.insertAdjacentHTML('afterbegin','<svg class="tick" aria-hidden="true" viewBox="0 0 24 24"><path pathLength="1" d="m5 12.5 4.5 4.5L19 7"/></svg>')
+ button.classList.add('ok')
+ clearTimeout(button.okTimer);button.okTimer=setTimeout(()=>button.classList.remove('ok'),1400)
+}
+// A deliberate press and hold confirms on its own. A short tap still opens the dialog, which also serves TalkBack.
+function hold(button,act){
+ let timer,held=false
+ const stop=()=>{clearTimeout(timer);button.classList.remove('holding')}
+ button.classList.add('hold')
+ button.addEventListener('pointerdown',()=>{held=false;button.classList.add('holding');timer=setTimeout(()=>{held=true;stop();act()},850)})
+ for(const name of ['pointerup','pointerleave','pointercancel'])button.addEventListener(name,stop)
+ button.addEventListener('contextmenu',e=>e.preventDefault())
+ button.addEventListener('click',e=>{if(held){held=false;e.stopImmediatePropagation()}},true)
+}
+// Dialogs grow out of the control that opened them.
+function present(box){
+ const from=document.activeElement?.closest('button')?.getBoundingClientRect()
+ box.showModal()
+ box.style.transformOrigin=from?.width?(from.left+from.width/2-box.offsetLeft)+'px '+(from.top+from.height/2-box.offsetTop)+'px':''
+}
 let mode='loading',start=0,base='',follow=true,level=0,volume=0
 let transfer
 function endTransition(){
@@ -110,6 +135,10 @@ function syncNow(force){
  }
  const running=d.state==='live'||d.state==='ending'
  const wasLive=mode==='live'||mode==='ending'
+ document.body.classList.toggle('loading',d.state==='loading')
+ document.body.classList.toggle('filing',running&&!!d.file)
+ document.body.classList.toggle('unmeasured',running&&!!d.file&&!(d.progress>=0))
+ btn.style.setProperty('--done',running&&d.file&&d.progress>=0?d.progress/100:0)
  if(d.revision){
   seen=d.revision
   if(running||wasLive||lastStatus!==''){
@@ -188,14 +217,16 @@ function render(fixed,pending){
 }
 out.onscroll=()=>{follow=out.scrollHeight-out.clientHeight-out.scrollTop<42;jump.hidden=follow||mode!=='live'}
 jump.onclick=()=>{out.scrollTop=out.scrollHeight;follow=true;jump.hidden=true}
-copy.onclick=()=>{Phone.copy(out.textContent);$('#copy span').textContent='تم النسخ';setTimeout(()=>$('#copy span').textContent='نسخ',1400)}
-clearBtn.onclick=()=>ask('مسح المسودة؟','سيُحذف النص الحالي فقط. ستبقى النسخ المحفوظة في «النصوص».',()=>{
+copy.onclick=()=>{Phone.copy(out.textContent);tick(copy);$('#copy span').textContent='تم النسخ';setTimeout(()=>$('#copy span').textContent='نسخ',1400)}
+function wipe(){
  editor.value=''
  updateText('')
  clock.textContent='00:00'
  if(mode==='ready')state.textContent='جاهز للاستماع'
  message('مُسحت المسودة')
-})
+}
+clearBtn.onclick=()=>ask('مسح المسودة؟','سيُحذف النص الحالي فقط. ستبقى النسخ المحفوظة في «النصوص».',wipe)
+hold(clearBtn,wipe)
 const canvas=$('canvas'),ctx=canvas.getContext('2d'),clock=$('#time')
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
 // Each closed contour keeps the same ordered vertices in both poses.
@@ -320,6 +351,7 @@ const word=$('#word'),toast=$('#toast')
 let toastTimer
 function saved(result){
  word.disabled=false
+ if(result===1)tick(word)
  toast.textContent=result===1?'تم حفظ ملف Word':result===0?'أُلغي التصدير':'تعذّر الحفظ، اختر مجلداً آخر'
  toast.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.hidden=true,3200)
 }
@@ -351,12 +383,13 @@ function ask(title,body,ok,{yes='تأكيد',no='إلغاء',other}={}){
  $('#accept').onclick=()=>{confirmBox.close();ok()}
  $('#cancel').onclick=()=>{confirmBox.close();other?.()}
  $('#accept').textContent=yes;$('#cancel').textContent=no
- confirmBox.showModal()
+ present(confirmBox)
 }
 function page(id){
  endTransition()
  if(id!=='record'&&(mode==='live'||mode==='ending')){message('أوقف الاستماع أولاً');return}
  if(id!==document.body.dataset.page)editor.blur()
+ if(id!==document.body.dataset.page)squash($('nav'))
  document.body.dataset.page=id
  for(const tab of document.querySelectorAll('nav button')){
  if(tab.dataset.tab===id)tab.setAttribute('aria-current','page')
@@ -372,6 +405,7 @@ for(const tab of document.querySelectorAll('nav button'))tab.onclick=()=>{if(tab
 function editActions(){
  const empty=!out.textContent.trim()
  $('#archive').disabled=empty
+ $('#archive').classList.toggle('kept',!empty&&entries.some(item=>item.text===out.textContent))
  word.disabled=copyEdit.disabled=empty
 }
 function updateText(value){
@@ -389,6 +423,7 @@ function storeEntry(){
  if(!entries.some(item=>item.text===text)){
  entries.unshift({date:Date.now(),text});Phone.librarySave(JSON.stringify(entries))
  }
+ editActions()
  message('حُفظت نسخة في النصوص')
 }
 $('#archive').onclick=storeEntry
@@ -417,7 +452,9 @@ function list(){
  if(out.textContent.trim()&&out.textContent!==item.text)ask('فتح هذه النسخة؟','سنحفظ نسخة من النص الحالي قبل فتح النص المختار.',()=>{storeEntry();open()})
  else open()
  }
- remove.onclick=()=>ask('حذف النسخة المحفوظة؟','سيبقى نص الإملاء الحالي كما هو.',()=>{entries=entries.filter(x=>x!==item);Phone.librarySave(JSON.stringify(entries));list()})
+ const erase=()=>{entries=entries.filter(x=>x!==item);Phone.librarySave(JSON.stringify(entries));list();message('حُذفت النسخة')}
+ remove.onclick=()=>ask('حذف النسخة المحفوظة؟','سيبقى نص الإملاء الحالي كما هو. للحذف مباشرة، اضغط مطوّلاً على «حذف».',erase)
+ hold(remove,erase)
  row.append(load,remove);rows.append(row)
  }
  if(!rows.children.length)rows.textContent=search.value?'لا توجد نتائج':'اضغط «حفظ نسخة» من شاشة التحرير لإضافة نص هنا.'
@@ -453,7 +490,7 @@ for(let n=0;n<12;n++){
  line.style.animationDelay=(n*31)+'ms'
  $('#ripples').append(line)
 }
-$('#brand').onclick=()=>about.showModal()
+$('#brand').onclick=()=>present(about)
 $('#dismiss').onclick=()=>about.close()
 for(const box of [about,confirmBox])box.onclick=e=>{
  const b=box.getBoundingClientRect()

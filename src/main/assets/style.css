@@ -248,3 +248,58 @@ main,#editor{padding-inline:clamp(14px,5vw,36px);font-size:clamp(18px,5.2vw,24px
  body[data-page=edit]:has(#editor:focus) section{display:none}
  body[data-page=record]:not(.live) #sky{flex:0 0 1px}
 }
+
+/* Small motions that explain what a control just did. */
+#lang{position:relative;isolation:isolate;display:grid;grid-template-columns:1fr 1fr}
+#lang:before{
+ content:'';position:absolute;z-index:-1;inset-block:3px;right:3px;width:calc(50% - 3px);border-radius:24px;
+ background:#fff;box-shadow:0 1px 4px #0001;transition:transform .42s cubic-bezier(.25,.78,.2,1)
+}
+#lang:has([data-code=ar][aria-pressed=true]):before{transform:translateX(-100%)}
+#lang button[aria-pressed=true],.night #lang button[aria-pressed=true]{background:none;box-shadow:none}
+.night #lang:before{background:#eee}
+.hold{position:relative;isolation:isolate;touch-action:manipulation}
+.hold:after{content:'';position:absolute;z-index:-1;inset:0;border-radius:inherit;background:#c0342b38;clip-path:inset(0 0 0 100%);transition:clip-path .2s}
+.hold.holding{color:#b3261e!important}.night .hold.holding{color:#ff9c92!important}
+.hold.holding:after{clip-path:inset(0);transition:clip-path .7s linear .14s}
+#rows .hold{overflow:hidden}
+.tick,.ok>svg:not(.tick){display:none}
+.ok>.tick{display:block}
+.tick path{stroke-dasharray:1}
+#archive .ink{fill:currentColor;clip-path:polygon(0 110%,25% 110%,50% 110%,75% 110%,100% 110%,100% 120%,0 120%)}
+#archive.kept .ink{clip-path:polygon(0 -10%,25% -10%,50% -10%,75% -10%,100% -10%,100% 120%,0 120%)}
+#archive .plus{transition:opacity .2s}#archive.kept .plus{opacity:0}
+#action{isolation:isolate}
+#action:after{content:'';position:absolute;z-index:-1;inset:0;border-radius:inherit;opacity:0;background:#ffffff38;clip-path:inset(0 0 0 calc(100% - 100% * var(--done,0)));transition:clip-path .45s linear,opacity .2s}
+.night #action:after{background:#00000030}
+.filing #action:after{opacity:1}
+.loading #action{opacity:.55}
+:is(.loading,.unmeasured) #action:after{opacity:1;clip-path:none;background:linear-gradient(110deg,transparent 30%,#ffffff45 50%,transparent 70%) 0 0/250% 100%}
+.night :is(.loading,.unmeasured) #action:after{background-image:linear-gradient(110deg,transparent 30%,#00000030 50%,transparent 70%)}
+#find{display:flex;align-items:center;justify-content:space-between;height:48px;margin:6px 0 14px;position:relative}
+#find label{position:absolute;inset-block:0;left:0;width:48px;transition:width .42s var(--travel)}
+#find label:focus-within,#find label:has(input:not(:placeholder-shown)){width:100%}
+#find svg{position:absolute;right:14px;top:14px;width:20px;height:20px;pointer-events:none}
+#find input{height:100%;min-width:0;margin:0;padding:0;outline:0;cursor:pointer;text-overflow:clip}
+#find input::placeholder{opacity:0;transition:opacity .2s}
+#find input:is(:focus,:not(:placeholder-shown)){padding:0 44px 0 14px}#find input:focus{cursor:text}#find input:focus::placeholder{opacity:1}
+#find h1{transition:opacity .2s,transform .42s var(--travel)}
+#find:has(input:focus,input:not(:placeholder-shown)) h1{opacity:0;transform:translateX(14px)}
+@media(prefers-reduced-motion:no-preference){
+ .ok>.tick{animation:pop .3s cubic-bezier(.3,1.5,.5,1)}
+ .ok>.tick path{animation:ink .32s .06s ease-out both}
+ #archive.kept .ink{animation:pour .75s ease-in-out}
+ #archive.kept>svg{animation:pop .4s .5s cubic-bezier(.3,1.5,.5,1)}
+ :is(.loading,.unmeasured) #action:after{animation:glint 1.5s linear infinite}
+ dialog[open],#about[open]{animation:grow .3s cubic-bezier(.18,.86,.27,1)}
+ dialog[open]::backdrop{animation:shade .24s}
+}
+@keyframes pop{from{transform:scale(.6)}to{transform:none}}
+@keyframes grow{from{opacity:0;transform:scale(.55)}to{opacity:1;transform:none}}
+@keyframes glint{from{background-position:120% 0}to{background-position:-60% 0}}
+@keyframes pour{
+ from{clip-path:polygon(0 110%,25% 110%,50% 110%,75% 110%,100% 110%,100% 120%,0 120%)}
+ 30%{clip-path:polygon(0 70%,25% 82%,50% 72%,75% 60%,100% 72%,100% 120%,0 120%)}
+ 60%{clip-path:polygon(0 42%,25% 28%,50% 38%,75% 48%,100% 34%,100% 120%,0 120%)}
+ to{clip-path:polygon(0 -10%,25% -10%,50% -10%,75% -10%,100% -10%,100% 120%,0 120%)}
+}
