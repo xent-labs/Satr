@@ -355,6 +355,10 @@ function saved(result){
  toast.textContent=result===1?'تم حفظ ملف Word':result===0?'أُلغي التصدير':'تعذّر الحفظ، اختر مجلداً آخر'
  toast.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.hidden=true,3200)
 }
+function exported(){
+ const result=Phone.takeExport()
+ if(result>-2)saved(result)
+}
 function exportWord(){
  let text=out.textContent.trim()
  if(!text)return
@@ -405,7 +409,7 @@ for(const tab of document.querySelectorAll('nav button'))tab.onclick=()=>{if(tab
 function editActions(){
  const empty=!out.textContent.trim()
  $('#archive').disabled=empty
- $('#archive').classList.toggle('kept',!empty&&entries.some(item=>item.text===out.textContent))
+ $('#archive').classList.toggle('kept',!empty&&receipt?.text!==out.textContent&&entries.some(item=>item.text===out.textContent))
  word.disabled=copyEdit.disabled=empty
 }
 function updateText(value){
@@ -417,14 +421,30 @@ function updateText(value){
 editor.addEventListener('pointerdown',endTransition)
 window.addEventListener('resize',endTransition)
 editor.oninput=()=>updateText(editor.value)
+// Android writes in the background. Success is announced only when it confirms the write.
+let receipt
+function saveEntries(note,text){
+ receipt={id:Phone.librarySave(JSON.stringify(entries)),note,text}
+}
+function stored(id,ok){
+ if(!receipt||id<receipt.id)return
+ if(!ok){
+  if(!receipt.failed)message('لم يكتمل الحفظ بعد. نعيد المحاولة تلقائياً.',5000)
+  receipt.failed=true
+  return
+ }
+ const {note}=receipt
+ receipt=null
+ editActions()
+ message(note)
+}
 function storeEntry(){
  let text=out.textContent
  if(!text.trim()){message('لا يوجد نص لحفظه');return}
  if(!entries.some(item=>item.text===text)){
- entries.unshift({date:Date.now(),text});Phone.librarySave(JSON.stringify(entries))
- }
+ entries.unshift({date:Date.now(),text});saveEntries('حُفظت نسخة في النصوص',text)
+ }else if(receipt?.text!==text)message('هذا النص محفوظ في النصوص')
  editActions()
- message('حُفظت نسخة في النصوص')
 }
 $('#archive').onclick=storeEntry
 search.oninput=list
@@ -452,7 +472,7 @@ function list(){
  if(out.textContent.trim()&&out.textContent!==item.text)ask('فتح هذه النسخة؟','سنحفظ نسخة من النص الحالي قبل فتح النص المختار.',()=>{storeEntry();open()})
  else open()
  }
- const erase=()=>{entries=entries.filter(x=>x!==item);Phone.librarySave(JSON.stringify(entries));list();message('حُذفت النسخة')}
+ const erase=()=>{entries=entries.filter(x=>x!==item);saveEntries('حُذفت النسخة');list()}
  remove.onclick=()=>ask('حذف النسخة المحفوظة؟','سيبقى نص الإملاء الحالي كما هو. للحذف مباشرة، اضغط مطوّلاً على «حذف».',erase)
  hold(remove,erase)
  row.append(load,remove);rows.append(row)
@@ -477,6 +497,7 @@ if(previous&&mode!=='live'&&mode!=='ending'&&Phone.takeRecovery()){
 }
 const storage=Phone.storageNotice()
 if(storage)message(storage==='repaired'?'استعدنا نصوصك المحفوظة من نسختها الاحتياطية.':'تعذّرت قراءة بعض النصوص. احتفظنا ببياناتها ولم نحذفها.',6000)
+exported()
 $('#about small').textContent='SATR  ·  V1  ·  '+Phone.build()
 
 

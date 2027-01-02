@@ -34,6 +34,12 @@ final class PrivateNotes {
     private volatile String text,library;
     private boolean scheduled,dirtyText,dirtyLibrary,warned,changed;
     private String notice="";
+    private int ticket;
+    /** Hears when a library change has really reached the disk, or failed to. Called on the main thread. */
+    interface Receipt{void written(int ticket,boolean ok);}
+    private static Receipt receipt;
+    static void listen(Receipt r){receipt=r;}
+    static void forget(Receipt r){if(receipt==r)receipt=null;}
 
     static PrivateNotes get(){return instance;}
     static void open(Context context,Runnable ready,Runnable unavailable){
@@ -165,15 +171,18 @@ final class PrivateNotes {
     String text(){return text;}
     String library(){return library;}
     synchronized void setText(String value){text=value;dirtyText=true;queue();}
-    synchronized void setLibrary(String value){library=value;dirtyLibrary=true;queue();}
+    /** Returns a ticket. The listener gets it back once this value, or a newer one, is stored. */
+    synchronized int setLibrary(String value){library=value;dirtyLibrary=true;queue();return ++ticket;}
     private void queue(){
         if(!scheduled){scheduled=true;IO.execute(this::write);}
     }
     private void write(){
         String t,l;
         boolean open;
+        int number;
         synchronized(this){
             open=sessionOpen;
+            number=ticket;
             t=dirtyText?text:null;l=dirtyLibrary?library:null;
             dirtyText=dirtyLibrary=scheduled=false;
         }
@@ -188,8 +197,10 @@ final class PrivateNotes {
             if(t!=null&&!t.isEmpty())saveCopy(checkpoint,"checkpoint",t);
             if(l!=null)saveCopy(libraryCopy,"library.checkpoint",l);
             warned=false;
+            if(l!=null)MAIN.post(()->{if(receipt!=null)receipt.written(number,true);});
         }catch(Exception e){
             synchronized(this){dirtyText|=t!=null;dirtyLibrary|=l!=null;}
+            if(l!=null)MAIN.post(()->{if(receipt!=null)receipt.written(number,false);});
             if(!warned){
                 warned=true;
                 MAIN.post(()->Toast.makeText(app,"تعذّر حفظ النص المشفّر. صدّر نسخة قبل الإغلاق.",Toast.LENGTH_LONG).show());

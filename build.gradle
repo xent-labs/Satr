@@ -8,11 +8,11 @@ android {
     namespace 'io.madar.local'
     compileSdk 35
     defaultConfig {
-        applicationId 'io.madar.local.community'
+        applicationId providers.gradleProperty('appId').getOrElse('io.madar.local.community')
         buildConfigField 'boolean', 'WITH_SPEECH', withSpeech.toString()
         minSdk 26
         targetSdk 35
-        versionCode 21
+        versionCode 22
         versionName 'V1'
     }
     sourceSets {

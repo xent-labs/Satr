@@ -1,6 +1,6 @@
 {
   "scripts": {
-    "test": "node tests/search.cjs"
+    "test": "node tests/search.cjs && node tests/saving.cjs"
   },
   "devDependencies": {
     "terser": "5.44.1"

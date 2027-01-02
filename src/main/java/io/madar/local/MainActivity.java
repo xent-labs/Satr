@@ -24,7 +24,9 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
-        if(state!=null)selected=state.getString("selected");
+        if(state!=null){selected=state.getString("selected");exporting=state.getBoolean("exporting");}
+        else pendingWord=null;
+        PrivateNotes.listen(receipt);
         web=new WebView(this);
         web.setBackgroundColor(night()?0xff0c0c0c:0xfff6f6f6);
         android.widget.FrameLayout frame=new android.widget.FrameLayout(this);frame.setBackgroundColor(night()?0xff0c0c0c:0xfff6f6f6);frame.addView(web);frame.setOnApplyWindowInsetsListener((v,i)->{
@@ -52,7 +54,12 @@ public class MainActivity extends Activity {
         view.destroy();
         if(!isFinishing()&&!isDestroyed())recreate();
     }
-    private String pendingWord;
+    // Android rebuilds this activity when the theme changes, even behind the file picker. The text must outlive it.
+    private static String pendingWord;
+    private boolean exporting;
+    private static final int NO_EXPORT=-2;
+    private static final java.util.concurrent.atomic.AtomicInteger exportResult=new java.util.concurrent.atomic.AtomicInteger(NO_EXPORT);
+    private final PrivateNotes.Receipt receipt=(ticket,ok)->js("window.stored?.("+ticket+","+ok+")");
     private android.net.Uri pendingAudio;
     private void pickAudio(String lang){
         if(!BuildConfig.WITH_SPEECH||!foreground||DictationService.active())return;
@@ -79,6 +86,7 @@ public class MainActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle bundle){
         bundle.putString("selected",selected);
         bundle.putBoolean("crashed",crashed);
+        bundle.putBoolean("exporting",exporting||pendingWord!=null);
         super.onSaveInstanceState(bundle);
     }
     private void saveWord(String text){
@@ -100,17 +108,31 @@ public class MainActivity extends Activity {
         }
         if(request!=38)return;
         String text=pendingWord;pendingWord=null;
-        if(result!=RESULT_OK||data==null||data.getData()==null){js("saved(0)");return;}
+        boolean restarted=exporting;exporting=false;
+        if(result!=RESULT_OK||data==null||data.getData()==null){exportDone(0);return;}
+        android.net.Uri target=data.getData();
+        if(text!=null)writeWord(target,text);
+        // The whole process was restarted behind the picker. The exported text is the saved draft.
+        else if(restarted)PrivateNotes.open(this,()->writeWord(target,PrivateNotes.get().text().trim()),()->exportDone(-1));
+        else exportDone(-1);
+    }
+    private void writeWord(android.net.Uri target,String text){
+        ContentResolver files=getApplicationContext().getContentResolver();
         new Thread(()->{
             try{
-                if(text==null)throw new IOException();
-                try(OutputStream stream=getContentResolver().openOutputStream(data.getData(),"wt")){
+                if(text.isEmpty())throw new IOException();
+                try(OutputStream stream=files.openOutputStream(target,"wt")){
                     if(stream==null)throw new IOException();
                     WordFile.write(stream,text);
                 }
-                js("saved(1)");
-            }catch(Exception e){js("saved(-1)");}
+                exportDone(1);
+            }catch(Exception e){exportDone(-1);}
         },"WordExport").start();
+    }
+    /** A rebuilt page may still be loading, so it also asks for the result when it starts. */
+    private void exportDone(int result){
+        exportResult.set(result);
+        js("window.exported?.()");
     }
     public class AudioBridge {
         @JavascriptInterface public void github(){
@@ -125,7 +147,8 @@ public class MainActivity extends Activity {
         @JavascriptInterface public boolean dark(){return night();}
         private final SharedPreferences draft=getSharedPreferences("last_transcript",MODE_PRIVATE);
         @JavascriptInterface public String library(){return PrivateNotes.get().library();}
-        @JavascriptInterface public void librarySave(String data){PrivateNotes.get().setLibrary(data);}
+        @JavascriptInterface public int librarySave(String data){return PrivateNotes.get().setLibrary(data);}
+        @JavascriptInterface public int takeExport(){return exportResult.getAndSet(NO_EXPORT);}
         @JavascriptInterface public boolean takeEdit(){
             if(!draft.getBoolean("openEditor",false))return false;
             draft.edit().remove("openEditor").apply();
@@ -189,5 +212,5 @@ public class MainActivity extends Activity {
         if(web!=null)js("window.wake?.();window.syncNow?.()");
     }
     @Override protected void onPause(){foreground=false;super.onPause();}
-    @Override protected void onDestroy(){if(web!=null)web.destroy();web=null;DictationService.detach();super.onDestroy();}
+    @Override protected void onDestroy(){PrivateNotes.forget(receipt);if(web!=null)web.destroy();web=null;DictationService.detach();super.onDestroy();}
 }
